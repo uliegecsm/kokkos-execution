@@ -134,6 +134,10 @@ add_subdirectory(std)
 add_subdirectory(stdexec)
 add_subdirectory(utils)
 
+if("SYCL" IN_LIST Kokkos_DEVICES)
+  add_subdirectory(sycl)
+endif()
+
 add_one_test(NAME memory_allocation ADDITIONAL_LINK_LIBRARIES GTest::gmock)
 add_one_test(NAME parallel_for)
 add_one_test(NAME parallel_reduce)

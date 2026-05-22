@@ -6,6 +6,7 @@ add_one_basic_test(NAME continues_on ADDITIONAL_LINK_LIBRARIES Kokkos::Execution
 add_one_basic_test(NAME env ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME facade ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME fork_join ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
+add_one_basic_test(NAME forward_progress_guarantee ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME get_start_scheduler ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME inline_scheduler ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME lifetime ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
