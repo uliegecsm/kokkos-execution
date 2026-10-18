@@ -283,10 +283,10 @@ inline constexpr enter_scopes_t enter_scopes{};
 
 namespace exec = experimental::execution;
 
-namespace STDEXEC {
+namespace STDEXEC::__facade {
 template <>
-struct __facade::__algorithm<exec::enter_scopes_t> : exec::_enter_scopes::__algo { };
-} // namespace STDEXEC
+struct __algorithm<exec::enter_scopes_t> : exec::_enter_scopes::__algo { };
+} // namespace STDEXEC::__facade
 
 #include "stdexec/__detail/__epilogue.hpp"
 

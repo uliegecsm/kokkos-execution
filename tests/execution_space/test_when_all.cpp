@@ -1,7 +1,9 @@
 #include "kokkos-execution/utils/ignore_warnings.hpp"
 PRAGMA_DIAGNOSTIC_PUSH
 KOKKOS_EXECUTION_STDEXEC_PRAGMA_DIAGNOSTIC_IGNORED
+#include "exec/fork_join.hpp"
 #include "exec/single_thread_context.hpp"
+#include "exec/static_thread_pool.hpp"
 PRAGMA_DIAGNOSTIC_POP
 
 #include "kokkos-utils/callbacks/RecorderListener.hpp"
@@ -14,9 +16,13 @@ PRAGMA_DIAGNOSTIC_POP
 #include "tests/utils/execution_space_context.hpp"
 #include "tests/utils/functors/increment.hpp"
 #include "tests/utils/functors/labeled.hpp"
+#include "tests/utils/functors/load_check_add.hpp"
 #include "tests/utils/functors/no_op.hpp"
+#include "tests/utils/functors/store_thread_id.hpp"
+#include "tests/utils/functors/sum_indices.hpp"
 #include "tests/utils/functors/throws_when_copied.hpp"
 #include "tests/utils/kokkos.hpp"
+#include "tests/utils/sink_receiver.hpp"
 #include "tests/utils/stdexec.hpp"
 #include "tests/utils/sync_wait.hpp"
 
@@ -51,6 +57,113 @@ class WhenAllTest
         Kokkos::Execution::Impl::WaitEvent
     >;
 };
+
+//! @test Check traits of @c Kokkos::Execution::ExecutionSpaceImpl::WhenAllSender with two branches.
+consteval bool test_when_all_two_branches_traits() {
+    //! Schedule sender.
+    using schd_sndr_t = typename WhenAllTest::schedule_sender_t;
+
+    //! Parallel for sender.
+    using functor_t = Tests::Utils::Functors::SumIndices<typename WhenAllTest::view_s_t>;
+    using policy_t = Kokkos::RangePolicy<TEST_EXECUTION_SPACE>;
+    using pfor_sndr_t = Kokkos::Execution::ExecutionSpaceImpl::ParallelForSender<
+        Kokkos::Execution::parallel_for_t,
+        schd_sndr_t,
+        TEST_EXECUTION_SPACE,
+        Kokkos::Execution::Impl::ParallelForData<functor_t, policy_t, Kokkos::Execution::Impl::Label<std::string>>
+    >;
+
+    //! When all sender of two parallel for senders.
+    using when_all_sndr_t = Kokkos::Execution::ExecutionSpaceImpl::WhenAllSender<pfor_sndr_t, pfor_sndr_t>;
+
+    //! Has the expected completion signatures.
+    static_assert(stdexec::dependent_sender<when_all_sndr_t>);
+    static_assert(
+        stdexec::get_completion_signatures<when_all_sndr_t, stdexec::env<>>()
+        == stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr)>{});
+
+    //! Has the expected completion domain.
+    static_assert(std::same_as<
+                  stdexec::__completion_domain_of_t<stdexec::set_value_t, when_all_sndr_t, stdexec::env<>>,
+                  Kokkos::Execution::ExecutionSpaceImpl::Domain
+    >);
+
+    //! Does not advertise a completion scheduler.
+    static_assert(!Tests::Utils::has_completion_scheduler_for<when_all_sndr_t, stdexec::set_value_t, stdexec::env<>>);
+
+    //! Is connectable.
+    static_assert(stdexec::sender_to<when_all_sndr_t, Tests::Utils::SinkReceiver>);
+
+    //! It is nothrow connectable.
+    static_assert(stdexec::__nothrow_connectable<when_all_sndr_t, Tests::Utils::SinkReceiver>);
+
+    //! The branches are connected to a receiver that supports submitted depend on, but not submitted order on.
+    using connect_result_t = stdexec::connect_result_t<when_all_sndr_t, Tests::Utils::SinkReceiver>;
+    using when_all_child_receiver_0_t = Kokkos::Execution::ExecutionSpaceImpl::WhenAllChildReceiver<
+        TEST_EXECUTION_SPACE,
+        0,
+        connect_result_t,
+        stdexec::env<>
+    >;
+    static_assert(
+        Kokkos::Execution::Impl::supports_submitted_depend_on<when_all_child_receiver_0_t, TEST_EXECUTION_SPACE>);
+    static_assert(!Kokkos::Execution::Impl::supports_submitted_order_on<when_all_child_receiver_0_t>);
+
+    return true;
+}
+
+static_assert(test_when_all_two_branches_traits());
+
+/**
+ * @test Check traits of @c Kokkos::Execution::ExecutionSpaceImpl::WhenAllSender with a mixed branch
+ *       in an environment that contains a stop token.
+ */
+consteval bool test_when_all_mixed_branch_traits() {
+    //! Schedule sender.
+    using stc_schd_sndr_t = decltype(stdexec::schedule(
+        std::declval<experimental::execution::single_thread_context>().get_scheduler()));
+
+    //! Mixed branch with continues on and parallel for sender.
+    using con_sndr_t =
+        Kokkos::Execution::ExecutionSpaceImpl::ContinuesOnSender<typename WhenAllTest::scheduler_t, stc_schd_sndr_t>;
+    using functor_t = Tests::Utils::Functors::SumIndices<typename WhenAllTest::view_s_t>;
+    using policy_t = Kokkos::RangePolicy<TEST_EXECUTION_SPACE>;
+    using pfor_sndr_t = Kokkos::Execution::ExecutionSpaceImpl::ParallelForSender<
+        Kokkos::Execution::parallel_for_t,
+        con_sndr_t,
+        TEST_EXECUTION_SPACE,
+        Kokkos::Execution::Impl::ParallelForData<functor_t, policy_t, Kokkos::Execution::Impl::Label<std::string>>
+    >;
+    using when_all_sndr_t =
+        Kokkos::Execution::ExecutionSpaceImpl::WhenAllSender<typename WhenAllTest::schedule_sender_t, pfor_sndr_t>;
+
+    //! Has the expected completion signatures in an environment that contains a stop token.
+    using env_with_stop_token_t = stdexec::prop<stdexec::get_stop_token_t, stdexec::inplace_stop_token>;
+    static_assert(stdexec::sends_stopped<stc_schd_sndr_t, env_with_stop_token_t>);
+
+    static_assert(stdexec::dependent_sender<when_all_sndr_t>);
+    static_assert(
+        stdexec::get_completion_signatures<when_all_sndr_t, env_with_stop_token_t>()
+        == stdexec::completion_signatures<
+            stdexec::set_value_t(),
+            stdexec::set_error_t(std::exception_ptr),
+            stdexec::set_stopped_t()
+        >{});
+
+    //! Has the expected completion domain.
+    static_assert(std::same_as<
+                  stdexec::__completion_domain_of_t<stdexec::set_value_t, when_all_sndr_t, env_with_stop_token_t>,
+                  Kokkos::Execution::ExecutionSpaceImpl::Domain
+    >);
+
+    //! Does not advertise a completion scheduler.
+    static_assert(
+        !Tests::Utils::has_completion_scheduler_for<when_all_sndr_t, stdexec::set_value_t, env_with_stop_token_t>);
+
+    return true;
+}
+
+static_assert(test_when_all_mixed_branch_traits());
 
 /**
  * @test A @c stdexec::when_all with a single branch on @ref Kokkos::Execution::ExecutionSpaceContext.
@@ -135,24 +248,74 @@ TEST_F(WhenAllTest, schedule_sender_and_single_branch) {
 
     /// Because the sender returned by @c stdexec::when_all is not an execution space completing sender,
     /// the default implementation of @c stdexec::sync_wait is used.
-    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
-        if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
-            return testing::ElementsAre(
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_RECORD_EVENT(exec),
-                MATCHER_FOR_WAIT_EVENT(recorded_events.at(1)));
-        } else {
-            return testing::ElementsAre(
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "after dispatch")));
-        }
-    }());
+    ASSERT_THAT(
+        recorded_events,
+        testing::ElementsAre(
+            MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+            MATCHER_FOR_RECORD_EVENT(exec),
+            MATCHER_FOR_WAIT_EVENT(recorded_events.at(1))));
 
     ASSERT_EQ(data(), 1);
 }
 
 /**
-* @test A @c stdexec::when_all with a schedule sender in one branch and a single other branch
+ * @test A @c stdexec::when_all with a schedule sender in one branch and a single other branch
+ *       on another @ref Kokkos::Execution::ExecutionSpaceContext, followed by only a @c stdexec::continues_on
+ *       on the first @ref Kokkos::Execution::ExecutionSpaceContext.
+ *
+ * @verbatim
+ * schedule(esc_A) --------- \
+ *                            when_all --> continues_on(esc_A)
+ * schedule(esc_B) | then -- /
+ * @endverbatim
+ */
+TEST_F(WhenAllTest, schedule_sender_and_single_branch_followed_by_only_continues_on) {
+    const view_s_t data(Kokkos::view_alloc(exec, "data - shared space"));
+
+    const auto [exec_A, exec_B] = Kokkos::Experimental::partition_space(exec, 1, 1);
+
+    const context_t esc_A{exec_A}, esc_B{exec_B};
+
+    auto sndr = stdexec::when_all(
+                    stdexec::schedule(esc_A.get_scheduler()),
+                    stdexec::schedule(esc_B.get_scheduler()) | THEN_INCREMENT(data))
+              | stdexec::continues_on(esc_A.get_scheduler());
+
+    ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
+
+    const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
+
+    if constexpr (Kokkos::Execution::Impl::has_exec_wait_event<TEST_EXECUTION_SPACE>) {
+        ASSERT_THAT(
+            recorded_events,
+            testing::ElementsAre(
+                MATCHER_FOR_BEGIN_SINGLE(exec_B, dispatch_label(exec_B, "then")),
+                MATCHER_FOR_RECORD_EVENT(exec_B),
+                MATCHER_FOR_WAIT_EXEC_EVENT(exec_A, recorded_events.at(1)),
+                MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "sync_wait"))));
+    } else {
+        if (Tests::Utils::are_same_instances(exec_A, exec_B)) {
+            ASSERT_THAT(
+                recorded_events,
+                testing::ElementsAre(
+                    MATCHER_FOR_BEGIN_SINGLE(exec_B, dispatch_label(exec_B, "then")),
+                    MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "sync_wait"))));
+        } else {
+            ASSERT_THAT(
+                recorded_events,
+                testing::ElementsAre(
+                    MATCHER_FOR_BEGIN_SINGLE(exec_B, dispatch_label(exec_B, "then")),
+                    MATCHER_FOR_RECORD_EVENT(exec_B),
+                    MATCHER_FOR_WAIT_EVENT(recorded_events.at(1)),
+                    MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "sync_wait"))));
+        }
+    }
+
+    ASSERT_EQ(data(), 1);
+}
+
+/**
+ * @test A @c stdexec::when_all with a schedule sender in one branch and a single other branch
  *       on @ref Kokkos::Execution::ExecutionSpaceContext, followed by work
  *       on the same @ref Kokkos::Execution::ExecutionSpaceContext.
  *
@@ -182,6 +345,73 @@ TEST_F(WhenAllTest, schedule_sender_and_single_branch_followed_by_self) {
             MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
 
     ASSERT_EQ(data(), 2);
+}
+
+/**
+ * @test A @c stdexec::when_all with a schedule sender in one branch and a single other branch
+ *       on another @ref Kokkos::Execution::ExecutionSpaceContext, followed by only a @c stdexec::continues_on
+ *       on the first @ref Kokkos::Execution::ExecutionSpaceContext and an algorithm that we don't customize.
+ *
+ * @verbatim
+ * schedule(esc_A) --------- \
+ *                            when_all --> continues_on(esc_A) | fork_join
+ * schedule(esc_B) | then -- /
+ * @endverbatim
+ */
+TEST_F(WhenAllTest, schedule_sender_and_single_branch_followed_by_continues_on_fork_join) {
+    const view_s_t data(Kokkos::view_alloc(exec, "data - shared space"));
+
+    const auto [exec_A, exec_B] = Kokkos::Experimental::partition_space(exec, 1, 1);
+
+    const context_t esc_A{exec_A}, esc_B{exec_B};
+
+    auto sndr = stdexec::when_all(
+                    stdexec::schedule(esc_A.get_scheduler()),
+                    stdexec::schedule(esc_B.get_scheduler()) | THEN_INCREMENT(data))
+              | stdexec::continues_on(esc_A.get_scheduler())
+              | exec::fork_join(THEN_INCREMENT_ATOMIC(System, data), THEN_INCREMENT_ATOMIC(System, data));
+
+    ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
+
+    const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
+
+    if (Tests::Utils::are_same_instances(exec_A, exec_B)) {
+        ASSERT_THAT(
+            recorded_events,
+            testing::ElementsAre(
+                MATCHER_FOR_BEGIN_SINGLE(exec_B, dispatch_label(exec_B, "then")),
+                MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "continues_on")),
+                MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
+                MATCHER_FOR_RECORD_EVENT(exec_A),
+                MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
+                MATCHER_FOR_RECORD_EVENT(exec_A),
+                MATCHER_FOR_WAIT_EVENT(recorded_events.at(3)),
+                MATCHER_FOR_WAIT_EVENT(recorded_events.at(5))));
+    } else {
+        const auto matcher_for_wait_event_b = [&] {
+            if constexpr (Kokkos::Execution::Impl::has_exec_wait_event<TEST_EXECUTION_SPACE>) {
+                return MATCHER_FOR_WAIT_EXEC_EVENT(exec_A, recorded_events.at(1));
+            } else {
+                return MATCHER_FOR_WAIT_EVENT(recorded_events.at(1));
+            }
+        }();
+
+        ASSERT_THAT(
+            recorded_events,
+            testing::ElementsAre(
+                MATCHER_FOR_BEGIN_SINGLE(exec_B, dispatch_label(exec_B, "then")),
+                MATCHER_FOR_RECORD_EVENT(exec_B),
+                matcher_for_wait_event_b,
+                MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "continues_on")),
+                MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
+                MATCHER_FOR_RECORD_EVENT(exec_A),
+                MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
+                MATCHER_FOR_RECORD_EVENT(exec_A),
+                MATCHER_FOR_WAIT_EVENT(recorded_events.at(5)),
+                MATCHER_FOR_WAIT_EVENT(recorded_events.at(7))));
+    }
+
+    ASSERT_EQ(data(), 3);
 }
 
 /**
@@ -252,22 +482,14 @@ TEST_F(WhenAllTest, schedule_sender_and_single_branch_followed_by_other_and_fini
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
 
-    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
-        if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
-            return testing::ElementsAre(
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_RECORD_EVENT(exec),
-                MATCHER_FOR_WAIT_EVENT(recorded_events.at(1)),
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait")));
-        } else {
-            return testing::ElementsAre(
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "after dispatch")),
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait")));
-        }
-    }());
+    ASSERT_THAT(
+        recorded_events,
+        testing::ElementsAre(
+            MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+            MATCHER_FOR_RECORD_EVENT(exec),
+            MATCHER_FOR_WAIT_EVENT(recorded_events.at(1)),
+            MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+            MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
 
     ASSERT_EQ(data(), 3);
 }
@@ -341,34 +563,36 @@ TEST_F(WhenAllTest, two_branches_followed_by_self) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
 
-    if (Tests::Utils::are_same_instances(exec_A, exec_B)) {
+    if constexpr (Kokkos::Execution::Impl::has_exec_wait_event<TEST_EXECUTION_SPACE>) {
         ASSERT_THAT(
             recorded_events,
             testing::ElementsAre(
                 MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
                 MATCHER_FOR_BEGIN_SINGLE(exec_B, dispatch_label(exec_B, "then")),
+                MATCHER_FOR_RECORD_EVENT(exec_B),
+                MATCHER_FOR_WAIT_EXEC_EVENT(exec_A, recorded_events.at(2)),
                 MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
                 MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "sync_wait"))));
     } else {
-        ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
-            if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
-                return testing::ElementsAre(
-                    MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec, "then")),
-                    MATCHER_FOR_BEGIN_SINGLE(exec_B, dispatch_label(exec, "then")),
-                    MATCHER_FOR_RECORD_EVENT(exec_B),
-                    MATCHER_FOR_WAIT_EVENT(recorded_events.at(2)),
-                    MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec, "then")),
-                    MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec, "sync_wait")));
-
-            } else {
-                return testing::ElementsAre(
+        if (Tests::Utils::are_same_instances(exec_A, exec_B)) {
+            ASSERT_THAT(
+                recorded_events,
+                testing::ElementsAre(
                     MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
                     MATCHER_FOR_BEGIN_SINGLE(exec_B, dispatch_label(exec_B, "then")),
-                    MATCHER_FOR_BEGIN_FENCE(exec_B, dispatch_label(exec_B, "after dispatch")),
                     MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
-                    MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "sync_wait")));
-            }
-        }());
+                    MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "sync_wait"))));
+        } else {
+            ASSERT_THAT(
+                recorded_events,
+                testing::ElementsAre(
+                    MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
+                    MATCHER_FOR_BEGIN_SINGLE(exec_B, dispatch_label(exec_B, "then")),
+                    MATCHER_FOR_RECORD_EVENT(exec_B),
+                    MATCHER_FOR_WAIT_EVENT(recorded_events.at(2)),
+                    MATCHER_FOR_BEGIN_SINGLE(exec_A, dispatch_label(exec_A, "then")),
+                    MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "sync_wait"))));
+        }
     }
 
     ASSERT_EQ(data(), 3);
@@ -431,33 +655,38 @@ TEST_F(WhenAllTest, two_branches_host_device_followed_by_device) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
 
-    if (Tests::Utils::are_same_instances(exec, exec_h)) {
+    if constexpr (
+        Kokkos::Execution::Impl::has_exec_wait_event<host_execution_space>
+        && std::same_as<host_execution_space, TEST_EXECUTION_SPACE>) {
         ASSERT_THAT(
             recorded_events,
             testing::ElementsAre(
                 MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
                 MATCHER_FOR_BEGIN_SINGLE(exec_h, dispatch_label(exec_h, "then")),
+                MATCHER_FOR_RECORD_EVENT(exec_h),
+                MATCHER_FOR_WAIT_EXEC_EVENT(exec, recorded_events.at(2)),
                 MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
                 MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
     } else {
-        ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
-            if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<host_execution_space>) {
-                return testing::ElementsAre(
+        if (Tests::Utils::are_same_instances(exec, exec_h)) {
+            ASSERT_THAT(
+                recorded_events,
+                testing::ElementsAre(
+                    MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+                    MATCHER_FOR_BEGIN_SINGLE(exec_h, dispatch_label(exec_h, "then")),
+                    MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+                    MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
+        } else {
+            ASSERT_THAT(
+                recorded_events,
+                testing::ElementsAre(
                     MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
                     MATCHER_FOR_BEGIN_SINGLE(exec_h, dispatch_label(exec_h, "then")),
                     MATCHER_FOR_RECORD_EVENT(exec_h),
                     MATCHER_FOR_WAIT_EVENT(recorded_events.at(2)),
                     MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                    MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait")));
-            } else {
-                return testing::ElementsAre(
-                    MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                    MATCHER_FOR_BEGIN_SINGLE(exec_h, dispatch_label(exec_h, "then")),
-                    MATCHER_FOR_BEGIN_FENCE(exec_h, dispatch_label(exec_h, "after dispatch")),
-                    MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                    MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait")));
-            }
-        }());
+                    MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
+        }
     }
 
     ASSERT_EQ(data(), 3);
@@ -541,24 +770,15 @@ TEST_F(WhenAllTest, nested_with_inner_followed_by_other) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
 
-    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
-        if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
-            return testing::ElementsAre(
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_RECORD_EVENT(exec),
-                MATCHER_FOR_WAIT_EVENT(recorded_events.at(2)),
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait")));
-        } else {
-            return testing::ElementsAre(
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "after dispatch")),
-                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait")));
-        }
-    }());
+    ASSERT_THAT(
+        recorded_events,
+        testing::ElementsAre(
+            MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+            MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+            MATCHER_FOR_RECORD_EVENT(exec),
+            MATCHER_FOR_WAIT_EVENT(recorded_events.at(2)),
+            MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+            MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
 
     ASSERT_EQ(data(), 4);
 }
@@ -579,52 +799,59 @@ TEST_F(WhenAllTest, nested_when_all_with_independent_branch) {
 
     const context_t esc_A{exec_A}, esc_B{exec_B}, esc_C{exec_C};
 
-    auto br_A = ::stdexec::schedule(esc_A.get_scheduler()) | THEN_LABELED_PFOR(TEST_EXECUTION_SPACE, 'A');
-    auto br_B = ::stdexec::schedule(esc_B.get_scheduler()) | THEN_LABELED_PFOR(TEST_EXECUTION_SPACE, 'B');
-    auto br_C = ::stdexec::schedule(esc_C.get_scheduler()) | THEN_LABELED_PFOR(TEST_EXECUTION_SPACE, 'C');
+    auto br_A = stdexec::schedule(esc_A.get_scheduler()) | THEN_LABELED_PFOR(TEST_EXECUTION_SPACE, 'A');
+    auto br_B = stdexec::schedule(esc_B.get_scheduler()) | THEN_LABELED_PFOR(TEST_EXECUTION_SPACE, 'B');
+    auto br_C = stdexec::schedule(esc_C.get_scheduler()) | THEN_LABELED_PFOR(TEST_EXECUTION_SPACE, 'C');
 
-    auto when_AB_then_D = ::stdexec::when_all(std::move(br_A), std::move(br_B))
-                        | ::stdexec::continues_on(esc_A.get_scheduler()) | THEN_LABELED_PFOR(TEST_EXECUTION_SPACE, 'D');
+    auto when_AB_then_D = stdexec::when_all(std::move(br_A), std::move(br_B))
+                        | stdexec::continues_on(esc_A.get_scheduler()) | THEN_LABELED_PFOR(TEST_EXECUTION_SPACE, 'D');
 
-    auto sndr = ::stdexec::when_all(std::move(when_AB_then_D), std::move(br_C));
+    auto sndr = stdexec::when_all(std::move(when_AB_then_D), std::move(br_C));
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
 
-    if (Tests::Utils::are_same_instances(exec_A, exec_B)) {
+    if constexpr (Kokkos::Execution::Impl::has_exec_wait_event<TEST_EXECUTION_SPACE>) {
         ASSERT_THAT(
             recorded_events,
             testing::ElementsAre(
                 MATCHER_FOR_BEGIN_PFOR(exec_A, "'A'"),
                 MATCHER_FOR_BEGIN_PFOR(exec_B, "'B'"),
+                MATCHER_FOR_RECORD_EVENT(exec_B),
+                MATCHER_FOR_WAIT_EXEC_EVENT(exec_A, recorded_events.at(2)),
                 MATCHER_FOR_BEGIN_PFOR(exec_A, "'D'"),
-                MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "after dispatch")),
+                MATCHER_FOR_RECORD_EVENT(exec_A),
                 MATCHER_FOR_BEGIN_PFOR(exec_C, "'C'"),
-                MATCHER_FOR_BEGIN_FENCE(exec_C, dispatch_label(exec_C, "after dispatch"))));
+                MATCHER_FOR_RECORD_EVENT(exec_C),
+                MATCHER_FOR_WAIT_EVENT(recorded_events.at(5)),
+                MATCHER_FOR_WAIT_EVENT(recorded_events.at(7))));
     } else {
-        ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
-            if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
-                return testing::ElementsAre(
+        if (Tests::Utils::are_same_instances(exec_A, exec_B)) {
+            ASSERT_THAT(
+                recorded_events,
+                testing::ElementsAre(
+                    MATCHER_FOR_BEGIN_PFOR(exec_A, "'A'"),
+                    MATCHER_FOR_BEGIN_PFOR(exec_B, "'B'"),
+                    MATCHER_FOR_BEGIN_PFOR(exec_A, "'D'"),
+                    MATCHER_FOR_RECORD_EVENT(exec_A),
+                    MATCHER_FOR_BEGIN_PFOR(exec_C, "'C'"),
+                    MATCHER_FOR_RECORD_EVENT(exec_C),
+                    MATCHER_FOR_WAIT_EVENT(recorded_events.at(3)),
+                    MATCHER_FOR_WAIT_EVENT(recorded_events.at(5))));
+        } else {
+            ASSERT_THAT(
+                recorded_events,
+                testing::ElementsAre(
                     MATCHER_FOR_BEGIN_PFOR(exec_A, "'A'"),
                     MATCHER_FOR_BEGIN_PFOR(exec_B, "'B'"),
                     MATCHER_FOR_RECORD_EVENT(exec_B),
-                    MATCHER_FOR_BEGIN_PFOR(exec_C, "'C'"),
-                    MATCHER_FOR_RECORD_EVENT(exec_C),
                     MATCHER_FOR_WAIT_EVENT(recorded_events.at(2)),
                     MATCHER_FOR_BEGIN_PFOR(exec_A, "'D'"),
                     MATCHER_FOR_RECORD_EVENT(exec_A),
-                    MATCHER_FOR_WAIT_EVENT(recorded_events.at(4)),
-                    MATCHER_FOR_WAIT_EVENT(recorded_events.at(7)));
-            } else {
-                return testing::ElementsAre(
-                    MATCHER_FOR_BEGIN_PFOR(exec_A, "'A'"),
-                    MATCHER_FOR_BEGIN_PFOR(exec_B, "'B'"),
-                    MATCHER_FOR_BEGIN_FENCE(exec_B, dispatch_label(exec_B, "after dispatch")),
-                    MATCHER_FOR_BEGIN_PFOR(exec_A, "'D'"),
-                    MATCHER_FOR_BEGIN_FENCE(exec_A, dispatch_label(exec_A, "after dispatch")),
                     MATCHER_FOR_BEGIN_PFOR(exec_C, "'C'"),
-                    MATCHER_FOR_BEGIN_FENCE(exec_C, dispatch_label(exec_C, "after dispatch")));
-            }
-        }());
+                    MATCHER_FOR_RECORD_EVENT(exec_C),
+                    MATCHER_FOR_WAIT_EVENT(recorded_events.at(5)),
+                    MATCHER_FOR_WAIT_EVENT(recorded_events.at(7))));
+        }
     }
 }
 
@@ -708,6 +935,55 @@ TEST_F(WhenAllTest, many_concurrent_branches) {
     // NOLINTEND(modernize-use-std-print)
 
     ASSERT_THAT(order_after_stc, testing::UnorderedElementsAre(0, 1, 2, 3, 4, 5));
+}
+
+/**
+ * @test Three branches that start on a @c experimental::execution::static_thread_pool.
+ *
+ * @verbatim
+ * schedule(stp_A) | then_store_thread_id | then_atomic --> continues_on(esc) -- \
+ *                                                                                \
+ * schedule(stp_B) | then_store_thread_id | then_atomic --> continues_on(esc) ---  when_all --> continues_on(esc) | then_load_and_check                                          when_all
+ *                                                                                /
+ * schedule(stp_C) | then_store_thread_id | then_atomic --> continues_on(esc) -- /
+ * @endverbatim
+ */
+TEST_F(WhenAllTest, three_branches_starting_from_static_thread_pool) {
+    const view_s_t data(Kokkos::view_alloc("data - shared space"));
+
+    experimental::execution::static_thread_pool pool{3};
+    const context_t esc{exec};
+
+    std::thread::id tid_A, tid_B, tid_C;
+
+    auto br_A = stdexec::schedule(pool.get_scheduler()) | THEN_STORE_THREAD_ID(&tid_A)
+              | THEN_INCREMENT_ATOMIC(System, data) | stdexec::continues_on(esc.get_scheduler());
+    auto br_B = stdexec::schedule(pool.get_scheduler()) | THEN_STORE_THREAD_ID(&tid_B)
+              | THEN_INCREMENT_ATOMIC(System, data) | stdexec::continues_on(esc.get_scheduler());
+    auto br_C = stdexec::schedule(pool.get_scheduler()) | THEN_STORE_THREAD_ID(&tid_C)
+              | THEN_INCREMENT_ATOMIC(System, data) | stdexec::continues_on(esc.get_scheduler());
+
+    auto when_ABC_then =
+        stdexec::when_all(std::move(br_A), std::move(br_B), std::move(br_C))
+        | stdexec::continues_on(esc.get_scheduler())
+        | stdexec::then(
+            Tests::Utils::Functors::LoadCheckAdd<int, on_device>{.prev = 3, .value = 2, .data = data.data()});
+
+    ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
+
+    KOKKOS_EXECUTION_THREADS_THROWS_ON_SYNC_WAIT_ASSERT_AND_SKIP(when_ABC_then)
+
+    ASSERT_THAT(
+        Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(when_ABC_then)),
+        testing::ElementsAre(
+            MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+            MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
+
+    ASSERT_NE(tid_A, tid_B);
+    ASSERT_NE(tid_A, tid_C);
+    ASSERT_NE(tid_B, tid_C);
+
+    ASSERT_EQ(data(), 5);
 }
 
 } // namespace Tests::ExecutionSpaceImpl

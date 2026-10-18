@@ -9,6 +9,7 @@
 
 #include "kokkos-execution/execution_space/execution_space_fwd.hpp"
 
+#include "kokkos-execution/impl/dependency.hpp"
 #include "kokkos-execution/impl/dispatch_label.hpp"
 #include "kokkos-execution/impl/env.hpp"
 #include "kokkos-execution/impl/event.hpp"
@@ -186,6 +187,9 @@ struct CompletionSignal<SubmittedPolicy::OrderOnExec, Exec, Rcvr> {
  *        thus deferring to the successor the responsibility to wait on the event.
  *
  * Skip the creation of the event if synchronization is not required.
+ *
+ * @todo How to finish already submitted work if recording fails.
+ *       See also https://github.com/uliegecsm/kokkos-execution/pull/238#discussion_r5054215728.
  */
 template <Kokkos::ExecutionSpace Exec, stdexec::receiver Rcvr>
 struct CompletionSignal<SubmittedPolicy::DependOnEvent, Exec, Rcvr> {
@@ -196,9 +200,13 @@ struct CompletionSignal<SubmittedPolicy::DependOnEvent, Exec, Rcvr> {
 
     void propagate(const Exec& exec) & noexcept {
         if (RequiresSync<Exec, Rcvr>{}(exec, rcvr)) {
-            auto& event = event_storage.emplace();
-            Impl::record(event, exec);
-            std::move(rcvr).submitted(OptionalConstEventRef{event});
+            try {
+                auto& event = event_storage.emplace();
+                Impl::record(event, exec);
+                std::move(rcvr).submitted(OptionalConstEventRef{event});
+            } catch (...) {
+                stdexec::set_error(std::move(rcvr), std::current_exception());
+            }
         } else {
             std::move(rcvr).submitted(OptionalConstEventRef<Exec>{});
         }

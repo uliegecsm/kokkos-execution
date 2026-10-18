@@ -185,13 +185,15 @@ TEST_F(OnTest, many_execution_space_instances_of_different_type) {
                 MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
                 MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
     } else {
+        constexpr bool are_same_instance_types = std::same_as<Kokkos::DefaultHostExecutionSpace, TEST_EXECUTION_SPACE>;
+        constexpr auto fence_label = are_same_instance_types ? "dependency" : "continues_on";
         ASSERT_THAT(
             recorded_events,
             testing::ElementsAre(
                 MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
-                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "dependency")),
+                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, fence_label)),
                 MATCHER_FOR_BEGIN_SINGLE(exec_h, dispatch_label(exec_h, "then")),
-                MATCHER_FOR_BEGIN_FENCE(exec_h, dispatch_label(exec_h, "dependency")),
+                MATCHER_FOR_BEGIN_FENCE(exec_h, dispatch_label(exec_h, fence_label)),
                 MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
                 MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
     }

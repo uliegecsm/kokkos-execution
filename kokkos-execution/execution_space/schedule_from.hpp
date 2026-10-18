@@ -7,6 +7,7 @@
 
 #include "kokkos-execution/impl/attributes.hpp"
 #include "kokkos-execution/impl/completion_signatures.hpp"
+#include "kokkos-execution/impl/dependency.hpp"
 #include "kokkos-execution/impl/env.hpp"
 #include "kokkos-execution/impl/get_exec.hpp"
 #include "kokkos-execution/impl/join_env_with_exec.hpp"
@@ -16,6 +17,17 @@
 #include "kokkos-execution/impl/submitted.hpp"
 
 namespace Kokkos::Execution::ExecutionSpaceImpl {
+
+template <typename ParentOp, typename Env = stdexec::env_of_t<ParentOp>>
+struct ScheduleFromReceiver : public Impl::ScheduleFrom::Receiver<ParentOp, Env> {
+    using Impl::Receiver<ParentOp, Env>::submitted;
+
+    template <Kokkos::ExecutionSpace... Execs>
+    requires(sizeof...(Execs) > 0)
+    void submitted(Impl::OptionalConstEventRef<Execs>... deps) && noexcept {
+        this->parent_op->submit(deps...);
+    }
+};
 
 template <stdexec::receiver Rcvr>
 struct ScheduleFromOpStateBase {
@@ -38,7 +50,7 @@ struct ScheduleFromOpState
         Impl::extend_env_with_exec_policy_t<stdexec::env_of_t<Rcvr>>
     >;
 
-    using rcvr_t = Impl::ScheduleFrom::Receiver<ScheduleFromOpState, stdexec::env_of_t<Rcvr>>;
+    using rcvr_t = ScheduleFromReceiver<ScheduleFromOpState, stdexec::env_of_t<Rcvr>>;
 
     using inner_op_state_t = stdexec::connect_result_t<Sndr, rcvr_t>;
 
@@ -68,9 +80,10 @@ struct ScheduleFromOpState
     }
 
     //! Stay in the @ref Kokkos::Execution::ExecutionSpaceImpl::Domain.
-    void submit() noexcept requires std::same_as<completion_signal_policy_t, Impl::SubmittedPolicy::OrderOnExec>
+    template <typename... Args>
+    void submit(Args&&... args) noexcept requires Impl::submitted_policy<completion_signal_policy_t>
     {
-        std::move(this->rcvr).submitted();
+        std::move(this->rcvr).submitted(std::forward<Args>(args)...);
     }
 
     //! Transition to another domain.
@@ -82,6 +95,19 @@ struct ScheduleFromOpState
                 .fence(
                     std::string(
                         KOKKOS_EXECUTION_IMPL_DISPATCH_LABEL((Impl::exec_of_t<decltype(*this)>), ": schedule_from")));
+        } catch (...) {
+            stdexec::set_error(std::move(this->rcvr), std::current_exception());
+            return;
+        }
+        stdexec::set_value(std::move(this->rcvr));
+    }
+
+    template <Kokkos::ExecutionSpace... Execs>
+    void submit(Impl::OptionalConstEventRef<Execs>... deps) noexcept
+        requires(sizeof...(Execs) > 0) && std::same_as<completion_signal_policy_t, Impl::SyncPolicy::InlineFenceExec>
+    {
+        try {
+            Impl::wait_on(deps...);
         } catch (...) {
             stdexec::set_error(std::move(this->rcvr), std::current_exception());
             return;
