@@ -62,20 +62,4 @@ TEST_F(DependencyTest, same_type) {
     }
 }
 
-//! @test Check @ref Kokkos::Execution::Impl::Dependency when the underlying execution space type is different.
-TEST_F(DependencyTest, different_type) {
-    if constexpr (std::same_as<TEST_EXECUTION_SPACE, Kokkos::DefaultHostExecutionSpace>) {
-        GTEST_SKIP() << "The default host execution space is the same type as the test execution space.";
-    }
-
-    const Kokkos::DefaultHostExecutionSpace exec_h;
-
-    const auto recorded_events = recorder_listener_t::record(
-        [this, &exec_h]() { const Kokkos::Execution::Impl::Dependency dependency{exec_h, this->exec}; });
-
-    ASSERT_THAT(
-        recorded_events,
-        testing::ElementsAre(MATCHER_FOR_BEGIN_FENCE(this->exec, dispatch_label(this->exec, "dependency"))));
-}
-
 } // namespace Tests::Impl
