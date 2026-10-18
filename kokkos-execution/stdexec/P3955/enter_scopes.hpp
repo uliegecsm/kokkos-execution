@@ -28,6 +28,7 @@
 
 #include "elide.hpp"
 #include "enter_scope_sender.hpp"
+#include "stdexec/__detail/__sender_facade.hpp"
 #include "stdexec/execution.hpp"
 #include "storage_for_completion_signatures.hpp"
 
@@ -336,11 +337,11 @@ inline constexpr enter_scopes_t enter_scopes;
 
 } // namespace experimental::execution
 
-namespace STDEXEC {
+namespace STDEXEC::__facade {
 
 template <>
-struct __facade::__algorithm<::exec::enter_scopes_t> : ::exec::detail::enter_scopes::impl { };
+struct __algorithm<::exec::enter_scopes_t> : ::exec::detail::enter_scopes::impl { };
 
-} // namespace STDEXEC
+} // namespace STDEXEC::__facade
 
 // NOLINTEND
