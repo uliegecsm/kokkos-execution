@@ -11,6 +11,7 @@ import kokkos.graph_impl;
 
 #include "kokkos-execution/impl/label.hpp"
 #include "kokkos-execution/impl/properties.hpp"
+#include "kokkos-execution/impl/state.hpp"
 #include "kokkos-execution/impl/type_info.hpp"
 
 namespace Kokkos::Execution::GraphImpl {
@@ -18,19 +19,30 @@ namespace Kokkos::Execution::GraphImpl {
 template <Kokkos::ExecutionSpace Exec, typename Label>
 using node_props_t = typename Kokkos::Impl::NodeCtorProps<Kokkos::Impl::DeviceHandle<Exec>, Label>::uniform_type;
 
-template <Kokkos::ExecutionSpace Exec, typename Data>
+/**
+ * @brief Build the properties of a graph node (device handle and label) from a labeled @p data.
+ *
+ * @note Only the label of @p data is consumed. It is forwarded with @c std::forward_like<Data>. Everything else in @p data
+ *       is left untouched.
+ *
+ * @note The pattern of taking @p data by lvalue reference and providing the template parameter @c Data explicitly is used
+ *       so that the signature does not suggest that the whole @p data is consumed, which is not the case.
+ */
+template <typename Data, Kokkos::ExecutionSpace Exec>
 requires(Impl::labeled<std::remove_cvref_t<Data>>)
-constexpr auto make_node_props(const Exec& exec, Data&& data) STDEXEC_AUTO_RETURN(
+constexpr auto make_node_props(const Exec& exec, std::remove_reference_t<Data>& data) STDEXEC_AUTO_RETURN(
     Kokkos::Experimental::node_props(
         Kokkos::Experimental::get_device_handle(exec),
-        Impl::as_convertible_to_string(Impl::get_property<Impl::Label>(std::forward<Data>(data)))))
+        Impl::as_convertible_to_string(stdexec::__forward_like<Data>(Impl::get_property<Impl::Label>(data)))))
 
-template <Kokkos::ExecutionSpace Exec, typename Data>
-constexpr auto make_node_props(const Exec& exec, Data&&)
+template <typename Data, Kokkos::ExecutionSpace Exec>
+requires(!Impl::labeled<std::remove_cvref_t<Data>>)
+constexpr auto make_node_props(const Exec& exec, std::remove_reference_t<Data>&)
     STDEXEC_AUTO_RETURN(Kokkos::Experimental::node_props(Kokkos::Experimental::get_device_handle(exec)))
 
-template <Kokkos::ExecutionSpace Exec, typename Data>
-using make_node_props_t = decltype(make_node_props(std::declval<const Exec&>(), std::declval<Data&&>()));
+template <typename Data, Kokkos::ExecutionSpace Exec>
+using make_node_props_result_t =
+    decltype(make_node_props<Data, Exec>(std::declval<const Exec&>(), std::declval<Data&>()));
 
 //! Retrieve the @c Kokkos::Impl::DeviceHandle type from a node properties type.
 template <Kokkos::ExecutionSpace Exec>

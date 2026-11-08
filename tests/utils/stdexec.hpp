@@ -43,6 +43,12 @@ concept has_nothrow_apply_sender = requires(DomainOrTag domain_or_tag, Args&&...
     { domain_or_tag.apply_sender(std::forward<Args>(args)...) } noexcept;
 };
 
+//! Be sure to check that it has a valid transform, before checking if it's not @c noexcept.
+template <typename DomainOrTag, typename OpTag, typename Sndr, typename... Env>
+concept has_potentially_throwing_transform_sender =
+    stdexec::__detail::__has_transform_sender<DomainOrTag, OpTag, Sndr, Env...>
+    && !stdexec::__detail::__has_nothrow_transform_sender<DomainOrTag, OpTag, Sndr, Env...>;
+
 } // namespace Tests::Utils
 
 #endif // KOKKOS_EXECUTION_TESTS_UTILS_STDEXEC_HPP

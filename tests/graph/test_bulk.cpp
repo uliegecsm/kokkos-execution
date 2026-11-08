@@ -110,10 +110,20 @@ consteval bool test_sndr_nothrow_transformable() {
     using sndr_bulk_maythrow_on_move_t =
         decltype(std::declval<typename BulkTest::schedule_sender_t>() | stdexec::bulk(stdexec::par, 42, Tests::Utils::Functors::NoOp<false, false, true>{}));
 
-    static_assert(!stdexec::__detail::__has_nothrow_transform_sender<
+    static_assert(Tests::Utils::has_potentially_throwing_transform_sender<
                   Kokkos::Execution::GraphImpl::Domain,
                   stdexec::set_value_t,
                   sndr_bulk_maythrow_on_move_t&&,
+                  stdexec::env<>
+    >);
+
+    using sndr_bulk_maythrow_on_copy_t =
+        decltype(std::declval<typename BulkTest::schedule_sender_t>() | stdexec::bulk(stdexec::par, 42, Tests::Utils::Functors::NoOp<false, true, false>{}));
+
+    static_assert(Tests::Utils::has_potentially_throwing_transform_sender<
+                  Kokkos::Execution::GraphImpl::Domain,
+                  stdexec::set_value_t,
+                  const sndr_bulk_maythrow_on_copy_t&,
                   stdexec::env<>
     >);
 
@@ -197,9 +207,12 @@ TEST_F(BulkTest, bulk_schedule) {
                     load_check_add_t,
                     stdexec::__bulk::__bulk_sender<stdexec::bulk_t, bulk_data_t, typename BulkTest::schedule_sender_t>
                 >,
-                Kokkos::Execution::GraphImpl::node_props_t<TEST_EXECUTION_SPACE, std::string>,
-                sum_indices_t,
-                Kokkos::dims<1, int>
+                TEST_EXECUTION_SPACE,
+                Kokkos::Execution::Impl::ParallelForData<
+                    sum_indices_t,
+                    Kokkos::dims<1, int>,
+                    Kokkos::Execution::Impl::Label<std::string_view>
+                >
             >
         >);
 

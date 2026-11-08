@@ -167,7 +167,7 @@ struct WhenAllOpState
          *       A possibility could be to ask the successor of @c stdexec::when_all for an execution space instance
          *       to submit the graph onto.
          */
-        , state{Kokkos::Experimental::get_device_handle(execution_space{})}
+        , state{execution_space{}}
         , children_op_states(
               stdexec::__apply(
                   [this](auto&&... children) -> children_op_states_t {
