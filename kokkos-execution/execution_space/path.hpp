@@ -60,15 +60,12 @@ struct TransformSenderFor<Kokkos::Execution::path_t> {
             STDEXEC_AUTO_RETURN(
                 sndr_t{
                     .clsrs = stdexec::__apply(
+                        // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
                         [&sndr, &env]<typename... T>(T&&... clsr) -> closures_t {
-                            // todo don't get state each time
-                            // auto* const state =
-                            // stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(sndr), env)
-                            // .state;
                             auto schd_sndr = stdexec::schedule(
                                 stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(sndr), env));
                             return stdexec::__mktuple(
-                                stdexec::transform_sender(std::forward<T>(clsr)(std::move(schd_sndr)), env).clsr...);
+                                stdexec::transform_sender(std::forward<T>(clsr)(schd_sndr), env).clsr...);
                         },
                         std::forward<Data>(data)),
                     .sndr = std::forward<Sndr>(sndr)})
@@ -80,7 +77,8 @@ struct TransformSenderFor<Kokkos::Execution::path_t> {
         const Env& env,
         Kokkos::Execution::path_t,
         Data&& data, // NOLINT(cppcoreguidelines-missing-std-forward)
-        Sndr&& sndr) const STDEXEC_AUTO_RETURN(Transformer<Env, Data, Sndr>{}(env, data, sndr))
+        Sndr&& sndr  // NOLINT(cppcoreguidelines-missing-std-forward)
+    ) const STDEXEC_AUTO_RETURN(Transformer<Env, Data, Sndr>{}(env, data, sndr))
 
     template <typename Env, typename Data, typename Sndr>
     requires stdexec::__sends<stdexec::set_value_t, Sndr, Env>

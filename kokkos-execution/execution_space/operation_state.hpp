@@ -138,9 +138,13 @@ struct OpState
         , inner_op_state(stdexec::connect(std::forward<Sndr>(sndr), rcvr_t{this})) {
     }
 
-    constexpr explicit OpState(Sndr&& sndr, Rcvr&& rcvr_, typename base_t::closures_t&& clsrs_) noexcept(
-        std::is_nothrow_constructible_v<base_t, Rcvr&&, typename base_t::closures_t&&>
-        && inner_op_state_is_nothrow_constructible)
+    constexpr explicit OpState(
+        Sndr&& sndr, // NOLINT(cppcoreguidelines-rvalue-reference-param-not-moved)
+        Rcvr&& rcvr_,
+        typename base_t::closures_t&& clsrs_)
+        noexcept(
+            std::is_nothrow_constructible_v<base_t, Rcvr&&, typename base_t::closures_t&&>
+            && inner_op_state_is_nothrow_constructible)
         : base_t(std::move(rcvr_), std::move(clsrs_))
         , inner_op_state(stdexec::connect(std::forward<Sndr>(sndr), rcvr_t{this})) {
     }
