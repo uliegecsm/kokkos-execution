@@ -44,7 +44,7 @@ jobs:
         include:
           - {compiler: {family: gnu, version: 15}, cmake_build_type: Debug, cxxstd: "20"}
     container:
-      image: ${{ needs.build-images.outputs.CI_IMAGE }}:${{ matrix.compiler.family }}-${{ matrix.compiler.version }}-${{ matrix.cmake_build_type }}
+      image: ${{ needs.build-images.outputs.CI_IMAGE }}:${{ matrix.compiler.family }}-${{ matrix.compiler.version }}-${{ matrix.cmake_build_type }}-impl-async
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,6 +99,7 @@ jobs:
             compiler       : {family: clang, version: 23}
             cxxstd         : 26
             cxxmodules     : ON
+            kokkos_impl_async: OFF
           - kokkos_backends: [HPX]
             compiler:
               family: gnu
@@ -147,6 +148,14 @@ jobs:
             runs-on: "['self-hosted', 'linux', 'docker', 'amd64', 'volta70', 'gpu:0']"
             tag_suffix: -volta70
             cxxstd: 20
+          - kokkos_backends: [OpenMP, SYCL]
+            compiler:
+              family: intel
+              version: '2026.1'
+            runs-on: "['self-hosted', 'linux', 'docker', 'amd64', 'volta70', 'gpu:0']"
+            tag_suffix: -volta70
+            cxxstd         : 23
+            kokkos_impl_async: OFF
           - kokkos_backends: [OpenMP]
             compiler:
               family: clang
@@ -154,7 +163,7 @@ jobs:
             runs-on: "['ubuntu-26.04-arm']"
             tag_suffix: -arm64
     container:
-      image: ${{ needs.build-images.outputs.CI_IMAGE }}:${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ matrix.compiler.version }}-${{ matrix.kokkos_backends && format('{0}-', join(matrix.kokkos_backends, '-')) || '' }}${{ matrix.cmake_build_type || 'Release' }}${{ matrix.cxxmodules == 'ON' && '-cxxmodules' || '' }}${{ matrix.tag_suffix }}
+      image: ${{ needs.build-images.outputs.CI_IMAGE }}:${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ matrix.compiler.version }}-${{ matrix.kokkos_backends && format('{0}-', join(matrix.kokkos_backends, '-')) || '' }}${{ matrix.cmake_build_type || 'Release' }}${{ matrix.cxxmodules == 'ON' && '-cxxmodules' || '' }}${{ !matrix.kokkos_impl_async || matrix.kokkos_impl_async == 'ON' && '-impl-async' || '' }}${{ matrix.tag_suffix }}
       # The 'options' field cannot be empty. Provide '--annotation' to ensure that if 'docker_run_args' is empty, the workflow is still valid.
       options: "--annotation ref=${{ github.ref }} ${{ matrix.docker_run_args }}"
     env: ${{ matrix.env || fromJSON('{}') }}
