@@ -264,7 +264,8 @@ ARG CXX_STD
 ADD https://github.com/${KOKKOS_USERNAME}/kokkos/archive/${KOKKOS_SHA}.tar.gz /tmp/
 
 RUN --mount=target=/cmake/presets/kokkos.json,type=bind,source=cmake/presets/kokkos.json \
-    --mount=target=/patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch,type=bind,source=patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch <<EOF
+    --mount=target=/patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch,type=bind,source=patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch \
+    --mount=target=/patches/async-deallocation-to-reduce-amount-of-synchronization.patch,type=bind,source=patches/async-deallocation-to-reduce-amount-of-synchronization.patch <<EOF
     set -ex
 
     cd /tmp
@@ -274,6 +275,7 @@ RUN --mount=target=/cmake/presets/kokkos.json,type=bind,source=cmake/presets/kok
     cd kokkos-${KOKKOS_SHA}
 
     patch -p1 < /patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch
+    patch -p1 < /patches/async-deallocation-to-reduce-amount-of-synchronization.patch
 
     cp /cmake/presets/kokkos.json CMakePresets.json
 
