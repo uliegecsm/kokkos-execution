@@ -36,6 +36,16 @@ jobs:
   format:
     uses: ./.github/workflows/format.yml
 
+  mypy:
+    needs: [build-images]
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ needs.build-images.outputs.CI_IMAGE }}:clang-23-OpenMP-Cuda-Release-blackwell120
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m pip install -r requirements/requirements.mypy.txt
+      - run: python -m mypy
+
   build-and-test-smoke:
     needs: [build-images]
     runs-on: ubuntu-latest
