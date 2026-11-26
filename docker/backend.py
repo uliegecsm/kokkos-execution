@@ -28,6 +28,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--compiler-family', type=str, required=True)
     parser.add_argument('--dependencies', type=pathlib.Path, required=True)
     parser.add_argument('--cxxmodules', type=on_or_off, required=True)
+    parser.add_argument('--kokkos-impl-async', type=on_or_off, required=True)
     parser.add_argument('--cxxstd', type=int, required=True)
     parser.add_argument('--dockerfile', type=pathlib.Path, required=True)
     parser.add_argument('--output', type=pathlib.Path, required=True)
@@ -42,6 +43,19 @@ def get_cxx_compiler_for(family: str) -> str:
             return 'clang++'
         case _:
             raise ValueError
+
+@typeguard.typechecked
+def install_cuda_requirements() -> str:
+    """
+    Requirements for the `CUDA` backend.
+    """
+    return """
+RUN --mount=target=/requirements/requirements.tests.CUDA.txt,type=bind,source=requirements/requirements.tests.CUDA.txt <<EOF
+    set -ex
+
+    python -m pip install -r /requirements/requirements.tests.CUDA.txt
+EOF
+"""
 
 @typeguard.typechecked
 def install_hpx_requirements(*, compiler_family: str, dependencies: dict, cxxstd: int) -> str:
@@ -92,16 +106,24 @@ ENV HPX_ROOT=/opt/hpx-${{HPX_REF}}
 """
 
 @typeguard.typechecked
-def main(*, dependencies: pathlib.Path, cxxstd: int, cxxmodules: bool, kokkos_backends: str, dockerfile: pathlib.Path, output: pathlib.Path, compiler_family: str) -> None:
+def main(*, dependencies: pathlib.Path, cxxstd: int, cxxmodules: bool, kokkos_impl_async: bool, kokkos_backends: str, dockerfile: pathlib.Path, output: pathlib.Path, compiler_family: str) -> None:
     with open(dependencies, encoding='utf-8') as f:
         deps = json.load(f)
 
     content: list[str] = []
 
-    kokkos_cmake_configure: str = '-GNinja -DKokkos_ENABLE_EXPERIMENTAL_CXX20_MODULES=ON' if cxxmodules else ''
+    kokkos_cmake_configure: list[str] = []
+
+    if kokkos_impl_async:
+        kokkos_cmake_configure.append('-DKokkos_ENABLE_IMPL_ASYNC=ON')
+
+    if cxxmodules:
+        kokkos_cmake_configure.extend(('-GNinja', '-DKokkos_ENABLE_EXPERIMENTAL_CXX20_MODULES=ON'))
 
     for x in kokkos_backends.split(','):
         match x:
+            case 'CUDA':
+                content.append(install_cuda_requirements())
             case 'HPX':
                 content.append(install_hpx_requirements(compiler_family=compiler_family, dependencies=deps, cxxstd=cxxstd))
             case _:
@@ -109,7 +131,7 @@ def main(*, dependencies: pathlib.Path, cxxstd: int, cxxmodules: bool, kokkos_ba
 
     output.write_text(dockerfile.read_text(encoding='utf-8').replace(
         'REPLACE_REQUIREMENTS_BACKEND', '\n'.join(content)).replace(
-        'REPLACE_KOKKOS_CMAKE_CONFIGURE', kokkos_cmake_configure), encoding='utf-8')
+        'REPLACE_KOKKOS_CMAKE_CONFIGURE', ' '.join(kokkos_cmake_configure)), encoding='utf-8')
 
 if __name__ == '__main__':
     logging.basicConfig(level=logging.INFO)
