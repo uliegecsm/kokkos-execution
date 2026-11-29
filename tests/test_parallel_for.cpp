@@ -114,7 +114,11 @@ consteval bool test_parallel_for_data_size() {
     static_assert(sizeof(typename ParallelForDataTest::functor_t) == 1);
     static_assert(std::alignment_of_v<typename ParallelForDataTest::functor_t> == 1);
 
+#if defined(KOKKOS_COMPILER_NVCC)
+    static_assert(sizeof(typename ParallelForDataTest::iter_space_t) == 12);
+#else
     static_assert(sizeof(typename ParallelForDataTest::iter_space_t) == 8);
+#endif
     static_assert(std::alignment_of_v<typename ParallelForDataTest::iter_space_t> == 4);
 
     static_assert(std::is_empty_v<typename ParallelForDataTest::functor_t>);
@@ -123,7 +127,11 @@ consteval bool test_parallel_for_data_size() {
     static_assert(offsetof(typename ParallelForDataTest::data_t, functor) == 0);
     static_assert(offsetof(typename ParallelForDataTest::data_t, policy_or_iter_space) == 4);
 
+#if defined(KOKKOS_COMPILER_NVCC)
+    static_assert(sizeof(typename ParallelForDataTest::data_t) == 16);
+#else
     static_assert(sizeof(typename ParallelForDataTest::data_t) == 12);
+#endif
     static_assert(sizeof(typename ParallelForDataTest::labeled_data_t) == 32);
 
     return true;
