@@ -1,2 +1,5 @@
 [default]
 extend-ignore-identifiers-re = ["_mor_"]
+
+[files]
+extend-exclude = ["patches/"]
