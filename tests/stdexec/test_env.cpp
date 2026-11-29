@@ -10,10 +10,10 @@
  *
  * This group of tests check the behavior of query utilities.
  *
- * The tests can be found in @ref tests/impl/test_env.cpp.
+ * The tests can be found in @ref tests/stdexec/test_env.cpp.
  */
 
-namespace Tests::Impl {
+namespace Tests {
 
 constexpr struct PropA : public stdexec::__query<PropA> {
 } prop_a{};
@@ -39,13 +39,12 @@ TEST(forwarding, queryable) {
 
         const auto fwd_env = stdexec::__fwd_env(stdexec::__fwd_env(env));
 
-        static_assert(
-            std::same_as<
-                std::remove_const_t<decltype(fwd_env)>,
-                stdexec::__env::__fwd<
-                    stdexec::env<stdexec::prop<Tests::Impl::PropA, int>, stdexec::prop<Tests::Impl::FwdPropC, int>>
-                >
-            >);
+        static_assert(std::same_as<
+                      std::remove_const_t<decltype(fwd_env)>,
+                      stdexec::__env::__fwd<
+                          stdexec::env<stdexec::prop<Tests::PropA, int>, stdexec::prop<Tests::FwdPropC, int>>
+                      >
+        >);
 
         static_assert(!stdexec::__queryable_with<decltype(fwd_env), PropA>);
         static_assert(stdexec::__queryable_with<decltype(fwd_env), FwdPropC>);
@@ -54,4 +53,4 @@ TEST(forwarding, queryable) {
     }());
 }
 
-} // namespace Tests::Impl
+} // namespace Tests
