@@ -107,8 +107,8 @@ struct WhenAllOpState
             }
         }
 
-        static constexpr auto join() noexcept {
-            return Impl::Empty{};
+        static constexpr auto join() noexcept -> Impl::Empty {
+            return {};
         }
 
         template <typename Node>
@@ -382,37 +382,41 @@ struct TransformSenderFor<stdexec::when_all_t> {
     template <typename Env, typename... Sndrs>
     using trnsfrmd_sndr_t = WhenAllSender<Impl::exec_of_t<stdexec::__m_at_c<0, Sndrs...>, Env>, Sndrs...>;
 
-    template <typename Env, typename... Sndrs>
-    auto operator()(const Env&, stdexec::when_all_t, stdexec::__ignore, Sndrs&&... sndrs) const
-        noexcept(std::is_nothrow_constructible_v<typename trnsfrmd_sndr_t<Env, Sndrs...>::sndrs_t, Sndrs&&...>) {
-        if constexpr ((graph_completing_sender<Sndrs, Env> && ...)) {
-            using execution_space = Impl::exec_of_t<stdexec::__m_at_c<0, Sndrs...>, Env>;
+    //! Ensure that all senders are on the same execution space type.
+    template <typename Env, typename Sndr, typename... Sndrs>
+    requires(
+        graph_completing_sender<Sndr, Env> && (graph_completing_sender<Sndrs, Env> && ...)
+        && (std::same_as<Impl::exec_of_t<Sndrs, Env>, Impl::exec_of_t<Sndr, Env>> && ...))
+    auto operator()(const Env&, stdexec::when_all_t, stdexec::__ignore, Sndr&& sndr, Sndrs&&... sndrs) const
+        KOKKOS_EXECUTION_RETURNS_BRACED(
+            (trnsfrmd_sndr_t<Env, Sndr, Sndrs...>),
+            .sndrs = stdexec::__mktuple(std::forward<Sndr>(sndr), std::forward<Sndrs>(sndrs)...))
 
-            //! Ensure that all senders are on the same execution space type.
-            if constexpr ((std::same_as<Impl::exec_of_t<Sndrs, Env>, execution_space> && ...)) {
-                return trnsfrmd_sndr_t<Env, Sndrs...>{.sndrs = stdexec::__mktuple(std::forward<Sndrs>(sndrs)...)};
-            } else {
-                //! From https://github.com/NVIDIA/stdexec/blob/da7640aa1002cfcd665254f03434d3c949844361/include/nvexec/stream/when_all.cuh#L550-L554.
-                STDEXEC_CONSTEXPR_LOCAL bool map[] = {
-                    !std::same_as<Impl::exec_of_t<stdexec::__m_at_c<0, Sndrs>, Env>, execution_space>...};
-                STDEXEC_CONSTEXPR_LOCAL std::size_t index = stdexec::__pos_of(map, map + sizeof...(Sndrs));
-                using invalid_sndr_t = stdexec::__m_at_c<index, Sndrs...>;
-                return stdexec::__not_a_sender<
-                    stdexec::_WHAT_(CANNOT_DISPATCH_THIS_ALGORITHM_TO_THE_GRAPH_SCHEDULER),
-                    stdexec::_WHY_(BECAUSE_THE_EXECUTION_SPACE_TYPE_IS_NOT_HOMOGENEOUS),
-                    stdexec::_WHERE_(stdexec::_IN_ALGORITHM_, stdexec::when_all_t),
-                    WITH_SENDER_AT_INDEX<index, invalid_sndr_t>,
-                    stdexec::_WITH_SENDERS_<Sndrs...>,
-                    stdexec::_WITH_ENVIRONMENT_(Env)
-                >{};
-            }
-        } else {
-            //! From https://github.com/NVIDIA/stdexec/blob/da7640aa1002cfcd665254f03434d3c949844361/include/nvexec/stream/when_all.cuh#L550-L554.
-            STDEXEC_CONSTEXPR_LOCAL bool map[] = {!graph_completing_sender<Sndrs, Env>...};
-            STDEXEC_CONSTEXPR_LOCAL std::size_t index = stdexec::__pos_of(map, map + sizeof...(Sndrs));
-            using invalid_sndr_t = stdexec::__m_at_c<index, Sndrs...>;
-            return no_graph_scheduler_in_env<stdexec::when_all_t, invalid_sndr_t, Env>();
-        }
+    template <typename Env, typename... Sndrs>
+    requires((graph_completing_sender<Sndrs, Env> && ...))
+    auto operator()(const Env&, stdexec::when_all_t, stdexec::__ignore, Sndrs&&...) const noexcept {
+        //! From https://github.com/NVIDIA/stdexec/blob/da7640aa1002cfcd665254f03434d3c949844361/include/nvexec/stream/when_all.cuh#L550-L554.
+        STDEXEC_CONSTEXPR_LOCAL bool map[] = {
+            !std::same_as<Impl::exec_of_t<Sndrs, Env>, Impl::exec_of_t<stdexec::__m_at_c<0, Sndrs...>, Env>>...};
+        STDEXEC_CONSTEXPR_LOCAL std::size_t index = stdexec::__pos_of(map, map + sizeof...(Sndrs));
+        using invalid_sndr_t = stdexec::__m_at_c<index, Sndrs...>;
+        return stdexec::__not_a_sender<
+            stdexec::_WHAT_(CANNOT_DISPATCH_THIS_ALGORITHM_TO_THE_GRAPH_SCHEDULER),
+            stdexec::_WHY_(BECAUSE_THE_EXECUTION_SPACE_TYPE_IS_NOT_HOMOGENEOUS),
+            stdexec::_WHERE_(stdexec::_IN_ALGORITHM_, stdexec::when_all_t),
+            WITH_SENDER_AT_INDEX<index, invalid_sndr_t>,
+            stdexec::_WITH_SENDERS_<Sndrs...>,
+            stdexec::_WITH_ENVIRONMENT_(Env)
+        >{};
+    }
+
+    template <typename Env, typename... Sndrs>
+    auto operator()(const Env&, stdexec::when_all_t, stdexec::__ignore, Sndrs&&...) const noexcept {
+        //! From https://github.com/NVIDIA/stdexec/blob/da7640aa1002cfcd665254f03434d3c949844361/include/nvexec/stream/when_all.cuh#L550-L554.
+        STDEXEC_CONSTEXPR_LOCAL bool map[] = {!graph_completing_sender<Sndrs, Env>...};
+        STDEXEC_CONSTEXPR_LOCAL std::size_t index = stdexec::__pos_of(map, map + sizeof...(Sndrs));
+        using invalid_sndr_t = stdexec::__m_at_c<index, Sndrs...>;
+        return no_graph_scheduler_in_env<stdexec::when_all_t, invalid_sndr_t, Env>();
     }
 };
 

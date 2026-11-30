@@ -6,6 +6,7 @@
 #include "tests/utils/callback_matchers.hpp"
 #include "tests/utils/execution_space_context.hpp"
 #include "tests/utils/functors/increment.hpp"
+#include "tests/utils/functors/no_op.hpp"
 #include "tests/utils/sink_receiver.hpp"
 #include "tests/utils/sync_wait.hpp"
 
@@ -45,7 +46,7 @@ consteval bool test_sndr_traits() {
     using schd_sndr_t = typename ScopedRegionTest::schedule_sender_t;
 
     using scoped_region_sndr_t =
-        decltype(std::declval<schd_sndr_t>() | Kokkos::Execution::Profiling::scoped_region("the name of my nice scoped region", stdexec::then(KOKKOS_LAMBDA(){})));
+        decltype(std::declval<schd_sndr_t>() | Kokkos::Execution::Profiling::scoped_region("the name of my nice scoped region", stdexec::then(Tests::Utils::Functors::NoOp<true, false, false>{})));
 
     static_assert(stdexec::__nothrow_connectable<scoped_region_sndr_t, Tests::Utils::SinkReceiver>);
 
@@ -70,7 +71,7 @@ TEST_F(ScopedRegionTest, many) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
 
-    ASSERT_THAT(recorded_events, [&]() {
+    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
         if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
             return testing::ElementsAre(
                 MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "push")),

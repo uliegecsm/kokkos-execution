@@ -7,6 +7,8 @@
 
 #include "stdexec/__detail/__config.hpp"
 
+#include "kokkos-execution/impl/macros.hpp"
+
 namespace Kokkos::Execution::Impl {
 
 /**
@@ -41,7 +43,7 @@ struct FixedString {
     }
 
     [[nodiscard]]
-    constexpr auto view() const STDEXEC_AUTO_RETURN(std::string_view{data, size()})
+    constexpr auto view() const KOKKOS_EXECUTION_RETURNS_BRACED(std::string_view, data, size())
 };
 
 template <typename T>

@@ -155,4 +155,11 @@ struct EventDiscardMatcher {
     }
 };
 
+//! As of CUDA 13.5, @c nvcc does not accept lambdas whose @c constexpr branches return different types.
+#if defined(KOKKOS_COMPILER_NVCC)
+#    define FIX_NVCC_LAMBDA_RETURN_TYPE(_what_) ->testing::Matcher<decltype(_what_)>
+#else
+#    define FIX_NVCC_LAMBDA_RETURN_TYPE(...)
+#endif
+
 #endif // KOKKOS_EXECUTION_TESTS_UTILS_CALLBACK_MATCHERS_HPP

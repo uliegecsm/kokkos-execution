@@ -26,16 +26,16 @@ struct TransformSenderFor<stdexec::bulk_t> {
         using sndr_t = ParallelForSender<stdexec::bulk_t, Sndr, execution_space, data_t>;
 
         auto operator()(const Env& env, std::remove_reference_t<Data>& data, std::remove_reference_t<Sndr>& sndr) const
-            STDEXEC_AUTO_RETURN(
-                sndr_t{
-                    {.state = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(sndr), env)
-                                  .state,
-                     .data =
-                         {{Impl::Label{KOKKOS_EXECUTION_IMPL_DISPATCH_LABEL(execution_space, ": bulk")}},
-                          stdexec::__forward_like<Data>(data.__fun_),
-                          iter_space_t(stdexec::__forward_like<Data>(data.__shape_))}},
-                    std::forward<Sndr>(sndr)
-        })
+            KOKKOS_EXECUTION_RETURNS_BRACED(
+                sndr_t,
+                {
+                    .state = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(sndr), env).state,
+                    .data =
+                        {{Impl::Label{KOKKOS_EXECUTION_IMPL_DISPATCH_LABEL(execution_space, ": bulk")}},
+                               stdexec::__forward_like<Data>(data.__fun_),
+                               iter_space_t(stdexec::__forward_like<Data>(data.__shape_))}
+        },
+                std::forward<Sndr>(sndr))
     };
 
     template <typename Env, Impl::has_parallel_policy Data, typename Sndr>

@@ -77,12 +77,11 @@ struct TransformSenderFor<Kokkos::Execution::parallel_reduce_t> {
         Kokkos::Execution::parallel_reduce_t,
         Data&& data, // NOLINT(cppcoreguidelines-missing-std-forward)
         Sndr&& sndr) const
-        STDEXEC_AUTO_RETURN(
-            trnsfrmd_sndr_t<Env, Data, Sndr>{
-                {.state = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(sndr), env).state,
-                 .data = std::forward<Data>(data)},
-                std::forward<Sndr>(sndr)
-    })
+        KOKKOS_EXECUTION_RETURNS_BRACED(
+            (trnsfrmd_sndr_t<Env, Data, Sndr>),
+            {.state = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(sndr), env).state,
+             .data = std::forward<Data>(data)},
+            std::forward<Sndr>(sndr))
 
     template <typename Env, typename Data, typename Sndr>
     requires stdexec::__sends<stdexec::set_value_t, Sndr, Env>

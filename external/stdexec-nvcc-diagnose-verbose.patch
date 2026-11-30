@@ -1,0 +1,45 @@
+diff --git a/include/stdexec/__detail/__sender_concepts.hpp b/include/stdexec/__detail/__sender_concepts.hpp
+index 08764cf2..702a3771 100644
+--- a/include/stdexec/__detail/__sender_concepts.hpp
++++ b/include/stdexec/__detail/__sender_concepts.hpp
+@@ -311,6 +311,13 @@ namespace STDEXEC
+       __std::derived_from<__decay_t<_Sender>, sender_adaptor_closure<__decay_t<_Sender>>>;
+   }  // namespace __detail
+ 
++// Force these compilers to print the error type.
++#if STDEXEC_MSVC() || STDEXEC_NVHPC() || STDEXEC_NVCC()
++  #define STDEXEC_DIAGNOSE_SENDER_CONCEPT_FAILURE_SHOW_COMPLETIONS _Completions __what = 0;
++#else
++#define STDEXEC_DIAGNOSE_SENDER_CONCEPT_FAILURE_SHOW_COMPLETIONS
++# endif
++
+   // Used to report a meaningful error message when the sender_in<Sndr, Env>
+   // concept check fails.
+   STDEXEC_MODULE_EXPORT_AUTHORING
+@@ -345,22 +352,20 @@ namespace STDEXEC
+       if constexpr (__same_as<_Completions, __unrecognized_sender_error_t<_CvSender, _Env...>>)
+       {
+         static_assert(__mnever<_Completions>, STDEXEC_ERROR_CANNOT_COMPUTE_COMPLETION_SIGNATURES);
++        STDEXEC_DIAGNOSE_SENDER_CONCEPT_FAILURE_SHOW_COMPLETIONS
+       }
+       else if constexpr (__merror<_Completions>)
+       {
+         static_assert(!__merror<_Completions>,
+                       STDEXEC_ERROR_GET_COMPLETION_SIGNATURES_RETURNED_AN_ERROR);
++STDEXEC_DIAGNOSE_SENDER_CONCEPT_FAILURE_SHOW_COMPLETIONS
+       }
+-      else
++      else if constexpr(!__valid_completion_signatures<_Completions>)
+       {
+         static_assert(__valid_completion_signatures<_Completions>,
+                       STDEXEC_ERROR_GET_COMPLETION_SIGNATURES_HAS_INVALID_RETURN_TYPE);
++                      STDEXEC_DIAGNOSE_SENDER_CONCEPT_FAILURE_SHOW_COMPLETIONS
+       }
+-#  if STDEXEC_MSVC() || STDEXEC_NVHPC()
+-      // MSVC and NVHPC need more encouragement to print the type of the
+-      // error.
+-      _Completions __what = 0;
+-#  endif
+     }
+   }
+ }  // namespace STDEXEC
