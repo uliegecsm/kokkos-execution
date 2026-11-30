@@ -120,7 +120,11 @@ consteval bool test_parallel_reduce_data_size() {
     static_assert(sizeof(typename ParallelReduceDataTest::functor_t) == 1);
     static_assert(std::alignment_of_v<typename ParallelReduceDataTest::functor_t> == 1);
 
+#if defined(KOKKOS_COMPILER_NVCC) && !defined(MDSPAN_IMPL_USE_ATTRIBUTE_NO_UNIQUE_ADDRESS)
+    static_assert(sizeof(typename ParallelReduceDataTest::iter_space_t) == 12);
+#else
     static_assert(sizeof(typename ParallelReduceDataTest::iter_space_t) == 8);
+#endif
     static_assert(std::alignment_of_v<typename ParallelReduceDataTest::iter_space_t> == 4);
 
     static_assert(sizeof(typename ParallelReduceDataTest::reducer_t) == 1);
@@ -132,10 +136,19 @@ consteval bool test_parallel_reduce_data_size() {
 
     static_assert(offsetof(typename ParallelReduceDataTest::data_t, functor) == 0);
     static_assert(offsetof(typename ParallelReduceDataTest::data_t, policy_or_iter_space) == 4);
+#if defined(KOKKOS_COMPILER_NVCC) && !defined(MDSPAN_IMPL_USE_ATTRIBUTE_NO_UNIQUE_ADDRESS)
+    static_assert(offsetof(typename ParallelReduceDataTest::data_t, reducer) == 16);
+#else
     static_assert(offsetof(typename ParallelReduceDataTest::data_t, reducer) == 12);
+#endif
 
+#if defined(KOKKOS_COMPILER_NVCC) && !defined(MDSPAN_IMPL_USE_ATTRIBUTE_NO_UNIQUE_ADDRESS)
+    static_assert(sizeof(typename ParallelReduceDataTest::data_t) == 20);
+    static_assert(sizeof(typename ParallelReduceDataTest::labeled_data_t) == 40);
+#else
     static_assert(sizeof(typename ParallelReduceDataTest::data_t) == 16);
     static_assert(sizeof(typename ParallelReduceDataTest::labeled_data_t) == 32);
+#endif
 
     return true;
 }

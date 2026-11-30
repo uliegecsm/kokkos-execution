@@ -22,6 +22,7 @@ import kokkos.core;
 #endif
 
 #include "kokkos-execution/impl/fixed_string.hpp"
+#include "kokkos-execution/impl/macros.hpp"
 
 namespace Kokkos::Execution::Impl {
 
@@ -44,8 +45,10 @@ constexpr auto dispatch_label_v = detail::dispatch_label<Exec, Suffix>();
 
 //! View the dispatch label as a @c std::string_view.
 template <Kokkos::ExecutionSpace Exec, FixedString Suffix>
-consteval auto dispatch_label()
-    STDEXEC_AUTO_RETURN(std::string_view{dispatch_label_v<Exec, Suffix>.data(), dispatch_label_v<Exec, Suffix>.size()})
+consteval auto dispatch_label() KOKKOS_EXECUTION_RETURNS_BRACED(
+    std::string_view,
+    dispatch_label_v<Exec, Suffix>.data(),
+    dispatch_label_v<Exec, Suffix>.size())
 
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #    define KOKKOS_EXECUTION_IMPL_DISPATCH_LABEL(_exec_, _suffix_)                                                     \

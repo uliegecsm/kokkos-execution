@@ -45,6 +45,18 @@
             "inherits": ["cxx-clang"]
         },
         {
+            "$comment": "Use nvcc with GNU as host compiler for host and device code.",
+            "name": "cxx-cuda-nvidia-gnu",
+            "hidden": true,
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "${sourceDir}/bin/nvcc_wrapper"
+
+            },
+            "environment" : {
+                "NVCC_WRAPPER_DEFAULT_COMPILER" : "g++"
+            }
+        },
+        {
             "$comment": "Inherit from this preset to use the Threads backend.",
             "name": "Threads",
             "hidden": true,
@@ -138,6 +150,10 @@
             "inherits": ["default", "cxx-cuda-clang", "OpenMP", "Cuda"]
         },
         {
+            "name": "nvidia-gnu-OpenMP-Cuda",
+            "inherits": ["default", "cxx-cuda-nvidia-gnu", "OpenMP", "Cuda"]
+        },
+        {
             "name": "clang-HPX-Cuda",
             "inherits": ["default", "cxx-cuda-clang", "HPX", "Cuda", "fix-latomic"]
         },
@@ -197,6 +213,11 @@
         {
             "name": "clang-OpenMP-Cuda",
             "configurePreset": "clang-OpenMP-Cuda",
+            "inherits": "default"
+        },
+        {
+            "name": "nvidia-gnu-OpenMP-Cuda",
+            "configurePreset": "nvidia-gnu-OpenMP-Cuda",
             "inherits": "default"
         },
         {

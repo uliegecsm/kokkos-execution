@@ -427,7 +427,7 @@ TEST_F(TEST_CATEGORY(ParallelForTest), starts_on_parallel_region) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(starts_on));
 
-    ASSERT_THAT(recorded_events, [&]() {
+    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
         if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
             return testing::ElementsAre(
                 MATCHER_FOR_BEGIN_PFOR(exec, dispatch_label(exec, "hello from pfor")),
@@ -470,7 +470,7 @@ TEST_F(TEST_CATEGORY(ParallelForTest), forwarding_env) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
 
-    ASSERT_THAT(recorded_events, [&]() {
+    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
         if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
             return testing::ElementsAre(
                 MATCHER_FOR_BEGIN_PFOR(exec, "my pfor"),

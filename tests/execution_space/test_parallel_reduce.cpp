@@ -13,6 +13,7 @@
 #include "tests/utils/functors/maxloc.hpp"
 #include "tests/utils/functors/no_op.hpp"
 #include "tests/utils/functors/reduce_indices.hpp"
+#include "tests/utils/functors/set_view_values.hpp"
 #include "tests/utils/just_stopped.hpp"
 #include "tests/utils/sink_receiver.hpp"
 #include "tests/utils/sync_wait.hpp"
@@ -266,18 +267,8 @@ TEST_F(TEST_CATEGORY(ParallelReduceTest), range_policy_maxloc_reducer) {
         Tests::Utils::record_sync_wait<recorder_listener_t>(
             stdexec::schedule(esc.get_scheduler())
             | Kokkos::Execution::parallel_for(
-                Kokkos::RangePolicy<TEST_EXECUTION_SPACE>(0, 1),
-                KOKKOS_LAMBDA<std::integral T>(const T) {
-                    data(0) = 42;
-                    data(1) = -5;
-                    data(2) = 6;
-                    data(3) = 56;
-                    data(4) = -6;
-                })
-            | Kokkos::Execution::parallel_reduce(
-                Kokkos::RangePolicy<TEST_EXECUTION_SPACE>(0, size),
-                max_loc_functor_t{.data = data},
-                max_loc_t{target})),
+                size, Tests::Utils::Functors::SetViewValues<data_view_t, 42, -5, 6, 56, -6>{.data = data})
+            | Kokkos::Execution::parallel_reduce(size, max_loc_functor_t{.data = data}, max_loc_t{target})),
         testing::ElementsAre(
             ABeginParallelForEvent(MATCHER_FOR_DEV_ID(BeginParallelFor, exec)),
             MATCHER_FOR_BEGIN_PRED(exec, Kokkos::Impl::TypeInfo<combined_functor_reducer_t>::name()),
@@ -473,7 +464,7 @@ TEST_F(TEST_CATEGORY(ParallelReduceTest), starts_on_parallel_region) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(starts_on));
 
-    ASSERT_THAT(recorded_events, [&]() {
+    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
         if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
             return testing::ElementsAre(
                 MATCHER_FOR_BEGIN_PRED(exec, dispatch_label(exec, "hello from pred")),
@@ -517,7 +508,7 @@ TEST_F(TEST_CATEGORY(ParallelReduceTest), forwarding_env) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
 
-    ASSERT_THAT(recorded_events, [&]() {
+    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
         if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
             return testing::ElementsAre(
                 MATCHER_FOR_BEGIN_PRED(exec, "my pred"),

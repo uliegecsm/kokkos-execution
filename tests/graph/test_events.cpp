@@ -7,6 +7,7 @@
 #include "kokkos-execution/graph.hpp"
 
 #include "tests/graph/events.hpp"
+#include "tests/utils/functors/no_op.hpp"
 #include "tests/utils/graph_context.hpp"
 
 /**
@@ -104,12 +105,15 @@ TEST_F(EventsTest, create_and_add_nodes) {
 
         const auto root = graph.root_node();
 
-        const auto node_A = root.then(Kokkos::Experimental::node_props(device_handle), KOKKOS_LAMBDA(){});
+        using functor_t = Tests::Utils::Functors::NoOp<true, false, false>;
+
+        const auto node_A = root.then(Kokkos::Experimental::node_props(device_handle), functor_t{});
         Kokkos::Execution::GraphImpl::graph_add_node_event("my label", root, node_A);
 
-        const auto node_B = node_A.then(Kokkos::Experimental::node_props(device_handle), KOKKOS_LAMBDA(){});
+        const auto node_B = node_A.then(Kokkos::Experimental::node_props(device_handle), functor_t{});
         Kokkos::Execution::GraphImpl::graph_add_node_event("my label", node_A, node_B);
     });
+
     ASSERT_THAT(
         recorded_events,
         testing::ElementsAre(

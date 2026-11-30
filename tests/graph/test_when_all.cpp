@@ -250,9 +250,12 @@ TEST_F(TEST_CATEGORY(WhenAllTest), schedule_sender) {
     experimental::execution::single_thread_context stc{};
     const context_t gctx{exec};
 
+    using functor_t = Tests::Utils::Functors::NoOp<true, false, false>;
+
     auto sndr = stdexec::when_all(
         stdexec::schedule(gctx.get_scheduler()),
-        stdexec::schedule(stc.get_scheduler()) | stdexec::continues_on(gctx.get_scheduler()) | stdexec::then([]() { }));
+        stdexec::schedule(stc.get_scheduler()) | stdexec::continues_on(gctx.get_scheduler())
+            | stdexec::then(functor_t{}));
 
     KOKKOS_EXECUTION_THREADS_THROWS_ON_SYNC_WAIT_ASSERT_AND_SKIP(sndr)
 

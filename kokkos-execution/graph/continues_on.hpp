@@ -10,6 +10,7 @@
 #include "kokkos-execution/impl/completion_signatures.hpp"
 #include "kokkos-execution/impl/continues_on.hpp"
 #include "kokkos-execution/impl/env.hpp"
+#include "kokkos-execution/impl/macros.hpp"
 #include "kokkos-execution/impl/receiver.hpp"
 #include "kokkos-execution/impl/state.hpp"
 #include "kokkos-execution/impl/type_traits.hpp"
@@ -166,11 +167,11 @@ template <>
 struct TransformSenderFor<stdexec::continues_on_t> {
     template <typename Env, stdexec::scheduler Schd, stdexec::sender Sndr>
     requires stdexec::__sends<stdexec::set_value_t, Sndr, Env>
-    auto operator()(const Env&, stdexec::continues_on_t, Schd&& schd, Sndr&& sndr) const
-        noexcept(std::is_nothrow_constructible_v<ContinuesOnSender<Schd, Sndr>, Schd&&, Sndr&&>)
-            -> ContinuesOnSender<Schd, Sndr> {
-        return {.schd = std::forward<Schd>(schd), .sndr = std::forward<Sndr>(sndr)};
-    }
+    auto
+        operator()(const Env&, stdexec::continues_on_t, Schd&& schd, Sndr&& sndr) const KOKKOS_EXECUTION_RETURNS_BRACED(
+            (ContinuesOnSender<Schd, Sndr>),
+            .schd = std::forward<Schd>(schd),
+            .sndr = std::forward<Sndr>(sndr))
 };
 
 } // namespace Kokkos::Execution::GraphImpl

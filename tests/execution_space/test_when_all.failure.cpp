@@ -1,5 +1,7 @@
 #include "kokkos-execution/execution_space.hpp"
 
+#include "tests/utils/functors/no_op.hpp"
+
 /**
  * @test A @c stdexec::when_all with two branches on @ref Kokkos::Execution::ExecutionSpaceContext,
  *       followed by work without any explicit scheduler provided.
@@ -20,9 +22,11 @@ int main() {
 
     const Kokkos::Execution::ExecutionSpaceContext<TEST_EXECUTION_SPACE> ctx{exec};
 
+    using functor_t = Tests::Utils::Functors::NoOp<true, false, false>;
+
     stdexec::sender auto when_all = stdexec::when_all(
-        stdexec::schedule(ctx.get_scheduler()) | stdexec::then([]() { }),
-        stdexec::schedule(ctx.get_scheduler()) | stdexec::then([]() { }));
+        stdexec::schedule(ctx.get_scheduler()) | stdexec::then(functor_t{}),
+        stdexec::schedule(ctx.get_scheduler()) | stdexec::then(functor_t{}));
 
     //! Completion domain is @ref Kokkos::Execution::ExecutionSpaceImpl::Domain.
     static_assert(std::same_as<
@@ -36,5 +40,5 @@ int main() {
                   stdexec::env_of_t<decltype(when_all)>
     >);
 
-    stdexec::sync_wait(std::move(when_all) | stdexec::then([]() { })); // NOLINT(performance-move-const-arg)
+    stdexec::sync_wait(std::move(when_all) | stdexec::then(functor_t{})); // NOLINT(performance-move-const-arg)
 }

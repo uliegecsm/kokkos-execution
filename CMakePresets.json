@@ -46,6 +46,13 @@
             "cacheVariables": {"KokkosExecution_ENABLE_CLANG_TIDY" : "ON"}
         },
         {
+            "name": "cxx-cuda-nvidia-gnu",
+            "hidden": true,
+            "inherits": "cxx-ccache",
+            "cacheVariables": {"CMAKE_CXX_COMPILER": "$penv{Kokkos_ROOT}/bin/nvcc_wrapper"},
+            "environment" : {"NVCC_WRAPPER_DEFAULT_COMPILER" : "g++"}
+        },
+        {
             "name": "cxx-hip-rocm",
             "hidden": true,
             "inherits": "cxx-ccache",
@@ -79,6 +86,10 @@
         {
             "name": "clang-OpenMP-Cuda",
             "inherits": ["default", "cxx-clang", "clang-tidy"]
+        },
+        {
+            "name": "nvidia-gnu-OpenMP-Cuda",
+            "inherits": ["default", "cxx-cuda-nvidia-gnu"]
         },
         {
             "name": "clang-HPX-Cuda",
@@ -132,6 +143,11 @@
         {
             "name": "clang-OpenMP-Cuda",
             "configurePreset": "clang-OpenMP-Cuda",
+            "inherits": "default"
+        },
+        {
+            "name": "nvidia-gnu-OpenMP-Cuda",
+            "configurePreset": "nvidia-gnu-OpenMP-Cuda",
             "inherits": "default"
         },
         {
@@ -196,6 +212,11 @@
         {
             "name": "clang-OpenMP-Cuda",
             "configurePreset": "clang-OpenMP-Cuda",
+            "inherits": "default"
+        },
+        {
+            "name": "nvidia-gnu-OpenMP-Cuda",
+            "configurePreset": "nvidia-gnu-OpenMP-Cuda",
             "inherits": "default"
         },
         {

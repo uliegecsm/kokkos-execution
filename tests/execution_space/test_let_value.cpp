@@ -47,6 +47,21 @@ class LetValueTest
     using variant_t = typename recorder_listener_t::event_variant_t;
 };
 
+template <bool Set, typename DataViewType, typename ScratchViewType>
+struct CheckScratch {
+    DataViewType data;
+    ScratchViewType scratch;
+
+    template <std::integral T>
+    KOKKOS_FUNCTION void operator()(const T index) const {
+        KOKKOS_IF_ON_HOST(EXPECT_EQ(scratch.use_count(), 2);)
+        if constexpr (Set) {
+            scratch(index) = index;
+        }
+        Kokkos::atomic_add(data.data(), scratch(index));
+    }
+};
+
 //! @test Use the value channel and @c stdexec::let_value to keep a "scratch" @c Kokkos view alive during the computations.
 TEST_F(LetValueTest, scoped_allocation) {
     const view_s_t data(Kokkos::view_alloc(exec, "data - shared space"));
@@ -88,17 +103,13 @@ TEST_F(LetValueTest, scoped_allocation) {
                         | stdexec::bulk(
                               stdexec::par,
                               5,
-                              KOKKOS_LAMBDA<std::integral T>(const T index) {
-                                  /**
-                                   * The use count includes the views in the @c stdexec::let_value operation state and the @c stdexec::bulk closure.
-                                   *
-                                   * There is also a copy in the @c Kokkos parallel region, but it is not included in the use count
-                                   * because of @c Kokkos::parallel_for uses @c Kokkos::Impl::construct_with_shared_allocation_tracking_disabled.
-                                   */
-                                  KOKKOS_IF_ON_HOST(EXPECT_EQ(scratch.use_count(), 2);)
-                                  scratch(index) = index;
-                                  Kokkos::atomic_add(data.data(), scratch(index));
-                              })
+                              /**
+                               * The use count includes the views in the @c stdexec::let_value operation state and the @c stdexec::bulk closure.
+                               *
+                               * There is also a copy in the @c Kokkos parallel region, but it is not included in the use count
+                               * because of @c Kokkos::parallel_for uses @c Kokkos::Impl::construct_with_shared_allocation_tracking_disabled.
+                               */
+                              CheckScratch<true, view_s_t, view_of_5_t>{.data = data, .scratch = scratch})
                         | stdexec::continues_on(stc.get_scheduler())
                         | stdexec::then([&scratch]() mutable -> Kokkos::utils::concepts::ViewOfRank<1> auto {
                               //! The use count includes the views in the @c stdexec::let_value operation state and the @c stdexec::bulk closure.
@@ -145,16 +156,15 @@ TEST_F(LetValueTest, scoped_allocation) {
                      EXPECT_EQ(scratch.use_count(), 2);
                      return stdexec::schedule(esc.get_scheduler())
                           | stdexec::bulk(
-                                stdexec::par, 5, KOKKOS_LAMBDA<std::integral T>(const T index) {
-                                    Kokkos::atomic_add(data.data(), scratch(index));
-                                    /**
-                                     * The use count includes the views in the "check" @c stdexec::let_value operation state and the @c stdexec::bulk closure
-                                     *
-                                     * There is also a copy in the @c Kokkos parallel region, but it is not included in the use count
-                                     * because of @c Kokkos::parallel_for uses @c Kokkos::Impl::construct_with_shared_allocation_tracking_disabled.
-                                     */
-                                    KOKKOS_IF_ON_HOST(EXPECT_EQ(scratch.use_count(), 2);)
-                                });
+                                stdexec::par,
+                                5,
+                                /**
+                                 * The use count includes the views in the "check" @c stdexec::let_value operation state and the @c stdexec::bulk closure
+                                 *
+                                 * There is also a copy in the @c Kokkos parallel region, but it is not included in the use count
+                                 * because of @c Kokkos::parallel_for uses @c Kokkos::Impl::construct_with_shared_allocation_tracking_disabled.
+                                 */
+                                CheckScratch<false, view_s_t, view_of_5_t>{.data = data, .scratch = scratch});
                  });
 
     static_assert(stdexec::dependent_sender<decltype(check)>);
@@ -190,7 +200,7 @@ TEST_F(LetValueTest, scoped_allocation) {
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(
         std::move(check)); // NOLINT(performance-move-const-arg)
 
-    ASSERT_THAT(recorded_events, [&]() {
+    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
         if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
             return ContainsInOrder<variant_t>(
                 MATCHER_FOR_ALLOCATE_DATA("scratch"),

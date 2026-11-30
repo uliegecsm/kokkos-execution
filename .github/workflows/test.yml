@@ -119,6 +119,13 @@ jobs:
               version: 23
             runs-on        : "['self-hosted', 'linux', 'docker', 'amd64', 'blackwell120', 'gpu:0']"
             tag_suffix     : -blackwell120
+          - kokkos_backends: [OpenMP, Cuda]
+            compiler:
+              family: gnu
+              version: 15
+            compiler_driver: nvidia
+            runs-on        : "['self-hosted', 'linux', 'docker', 'amd64', 'blackwell120', 'gpu:0']"
+            tag_suffix     : -blackwell120
           - kokkos_backends: [HPX, Cuda]
             compiler:
               family: clang
@@ -147,7 +154,7 @@ jobs:
             runs-on: "['ubuntu-26.04-arm']"
             tag_suffix: -arm64
     container:
-      image: ${{ needs.build-images.outputs.CI_IMAGE }}:${{ matrix.compiler.family }}-${{ matrix.compiler.version }}-${{ matrix.kokkos_backends && format('{0}-', join(matrix.kokkos_backends, '-')) || '' }}${{ matrix.cmake_build_type || 'Release' }}${{ matrix.cxxmodules == 'ON' && '-cxxmodules' || '' }}${{ matrix.tag_suffix }}
+      image: ${{ needs.build-images.outputs.CI_IMAGE }}:${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ matrix.compiler.version }}-${{ matrix.kokkos_backends && format('{0}-', join(matrix.kokkos_backends, '-')) || '' }}${{ matrix.cmake_build_type || 'Release' }}${{ matrix.cxxmodules == 'ON' && '-cxxmodules' || '' }}${{ matrix.tag_suffix }}
       # The 'options' field cannot be empty. Provide '--annotation' to ensure that if 'docker_run_args' is empty, the workflow is still valid.
       options: "--annotation ref=${{ github.ref }} ${{ matrix.docker_run_args }}"
     env: ${{ matrix.env || fromJSON('{}') }}
@@ -158,7 +165,7 @@ jobs:
           persist-credentials: false
       - name: Compute a key that uniquely identifies the current job, given the matrix.
         run: |
-          UNIQUE_JOB_KEY=${{ runner.os }}-${{ matrix.compiler.family }}-${{ matrix.compiler.version }}-${{ matrix.cmake_build_type || 'Release' }}-${{ matrix.cxxstd || 23 }}-${{ join(matrix.kokkos_backends, '-') }}-${{ runner.arch }}
+          UNIQUE_JOB_KEY=${{ runner.os }}-${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ matrix.compiler.version }}-${{ matrix.cmake_build_type || 'Release' }}-${{ matrix.cxxstd || 23 }}-${{ join(matrix.kokkos_backends, '-') }}-${{ runner.arch }}
           echo "This job is identified by '${UNIQUE_JOB_KEY}'."
           echo "UNIQUE_JOB_KEY=${UNIQUE_JOB_KEY}" >> $GITHUB_ENV
       - if: runner.environment == 'github-hosted'
@@ -187,7 +194,7 @@ jobs:
             echo 'GIT_TERMINAL_PROMPT=0'
           } >> "$GITHUB_ENV"
       - run: |
-          cmake -S . --preset=${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }} \
+          cmake -S . --preset=${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }} \
             -LA \
             ${{ matrix.cxxmodules == 'ON' && '-GNinja' || '' }} \
             -DCMAKE_CXX_FLAGS="${{ matrix.cxxflags }}" \
@@ -196,13 +203,13 @@ jobs:
             -DKokkosExecution_ENABLE_CXX26_REFLECTION=${{ matrix.cxxreflection && 'ON' || 'OFF' }} \
             -DCMAKE_CXX_STANDARD=${{ matrix.cxxstd || 23 }}
       - run: |
-          cmake --build --preset=${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }} -j4
+          cmake --build --preset=${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }} -j4
       - run: |
-          ctest --preset=${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }}
+          ctest --preset=${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }}
       - name: CTest output artifact exists.
         if: always()
         run: |
-          test -f build-with-${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }}/Testing/Temporary/LastTest.log
+          test -f build-with-${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }}/Testing/Temporary/LastTest.log
       - name: CTest output artifact upload.
         if: always()
         uses: actions/upload-artifact@v7
@@ -210,12 +217,12 @@ jobs:
           name: ${{ env.UNIQUE_JOB_KEY }}-${{ job.check_run_id }}
           retention-days: 1
           path: |
-            build-with-${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }}/Testing/Temporary/LastTest.log
+            build-with-${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }}/Testing/Temporary/LastTest.log
       - run: |
           bash tests/install_test.sh \
             ${{ matrix.compiler.family }} \
             ${{ matrix.cxxmodules || 'OFF' }} \
-            ${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }}
+            ${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}-${{ join(matrix.kokkos_backends, '-') }}
 
   documentation:
     needs: [build-images, format]

@@ -9,7 +9,9 @@
 
 #include "tests/utils/callback_matchers.hpp"
 #include "tests/utils/execution_space_context.hpp"
+#include "tests/utils/functors/atomic_op.hpp"
 #include "tests/utils/functors/no_op.hpp"
+#include "tests/utils/functors/sum_indices.hpp"
 #include "tests/utils/sink_receiver.hpp"
 
 /**
@@ -249,7 +251,9 @@ TEST_F(EventTest, works_intended_usage_pattern) {
 
     const auto [exec_A, exec_B, exec_C] = Kokkos::Experimental::partition_space(exec, 1, 1, 1);
 
-    const Kokkos::View<int, TEST_EXECUTION_SPACE> data(Kokkos::view_alloc(exec_A, "data"));
+    using data_view_t = Kokkos::View<int, TEST_EXECUTION_SPACE>;
+
+    const data_view_t data(Kokkos::view_alloc(exec_A, "data"));
     const auto data_h = Kokkos::create_mirror_view(Kokkos::WithoutInitializing, data);
 
     std::optional<Kokkos::Execution::Impl::Event<TEST_EXECUTION_SPACE>> event_A;
@@ -257,8 +261,7 @@ TEST_F(EventTest, works_intended_usage_pattern) {
     stdexec::run_loop loop;
     std::thread consumer([&] { loop.run(); });
 
-    Kokkos::parallel_for(
-        Kokkos::RangePolicy(exec_A, 0, size), KOKKOS_LAMBDA(const auto idx) { Kokkos::atomic_add(&data(), idx); });
+    Kokkos::parallel_for(Kokkos::RangePolicy(exec_A, 0, size), Tests::Utils::Functors::SumIndices{.data = data});
     event_A.emplace();
     Kokkos::Execution::Impl::record(*event_A, exec_A);
 
@@ -269,14 +272,14 @@ TEST_F(EventTest, works_intended_usage_pattern) {
             event_A->wait();
             event_A.reset();
             Kokkos::parallel_for(
-                Kokkos::RangePolicy(exec_B, 0, size),
-                KOKKOS_LAMBDA(const auto idx) { Kokkos::atomic_add(&data(), idx); });
+                Kokkos::RangePolicy(exec_B, 0, size), Tests::Utils::Functors::SumIndices{.data = data});
             Kokkos::Execution::Impl::Event<TEST_EXECUTION_SPACE> event_B;
             Kokkos::Execution::Impl::record(event_B, exec_B);
             Kokkos::Execution::Impl::wait(exec_C, event_B);
-            Kokkos::parallel_for(
-                Kokkos::RangePolicy(exec_C, 0, 1),
-                KOKKOS_LAMBDA(const auto) { Kokkos::atomic_compare_exchange(&data(), size * (size - 1), 1); });
+            Kokkos::single(
+                Kokkos::SinglePolicy(exec_C),
+                Tests::Utils::Functors::AtomicCompareExchange<data_view_t>{
+                    .data = data, .expected = size * (size - 1), .desired = 1});
             Kokkos::deep_copy(exec_C, data_h, data);
             exec_C.fence("wait for the deep copy to complete");
             loop.finish();

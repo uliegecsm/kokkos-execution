@@ -6,6 +6,7 @@
 #include "tests/utils/callback_matchers.hpp"
 #include "tests/utils/check_rcvr_env_queryable_with.hpp"
 #include "tests/utils/execution_space_context.hpp"
+#include "tests/utils/functors/always_abort.hpp"
 #include "tests/utils/functors/increment.hpp"
 #include "tests/utils/functors/no_op.hpp"
 #include "tests/utils/functors/throws_when_copied.hpp"
@@ -165,7 +166,7 @@ TEST_F(ThenTest, then_starts_on) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(starts_on));
 
-    ASSERT_THAT(recorded_events, [&]() {
+    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
         if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
             return testing::ElementsAre(
                 MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
@@ -195,11 +196,10 @@ TEST_F(ThenTest, error_propagates) {
 
     const context_t esc{exec};
 
-    stdexec::sender auto sndr = stdexec::schedule(esc.get_scheduler()) | THEN_INCREMENT(data)
-                              | stdexec::then(Tests::Utils::Functors::ThrowsWhenCopied{})
-                              | stdexec::then(KOKKOS_LAMBDA() {
-                                    Kokkos::abort("The value channel should be used at this point.");
-                                });
+    stdexec::sender auto sndr =
+        stdexec::schedule(esc.get_scheduler()) | THEN_INCREMENT(data)
+        | stdexec::then(Tests::Utils::Functors::ThrowsWhenCopied{})
+        | stdexec::then(Tests::Utils::Functors::AlwaysAbort("The value channel should be used at this point."));
 
     ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
 
@@ -334,7 +334,7 @@ TEST_F(ThenTest, forwarding_env) {
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
 
-    ASSERT_THAT(recorded_events, [&]() {
+    ASSERT_THAT(recorded_events, [&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
         if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
             return testing::ElementsAre(
                 MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
