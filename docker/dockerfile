@@ -263,8 +263,7 @@ ARG CXX_STD
 
 ADD https://github.com/${KOKKOS_USERNAME}/kokkos/archive/${KOKKOS_SHA}.tar.gz /tmp/
 
-RUN --mount=target=/cmake/presets/kokkos.json,type=bind,source=cmake/presets/kokkos.json \
-    --mount=target=/patches/kokkos-view-hooks-workaround-nvcc-before-13.patch,type=bind,source=patches/kokkos-view-hooks-workaround-nvcc-before-13.patch <<EOF
+RUN --mount=target=/cmake/presets/kokkos.json,type=bind,source=cmake/presets/kokkos.json <<EOF
     set -ex
 
     cd /tmp
@@ -272,8 +271,6 @@ RUN --mount=target=/cmake/presets/kokkos.json,type=bind,source=cmake/presets/kok
     tar -xzf ${KOKKOS_SHA}.tar.gz
 
     cd kokkos-${KOKKOS_SHA}
-
-    patch -p1 < /patches/kokkos-view-hooks-workaround-nvcc-before-13.patch
 
     cp /cmake/presets/kokkos.json CMakePresets.json
 

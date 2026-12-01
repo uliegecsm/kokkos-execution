@@ -6,7 +6,7 @@
         "googletest": "1.18.0",
         "hpx": "1.11.0",
         "kokkos": {
-            "sha": "c41dcab9769655fe5c07d4a1766380c5d9ae8117",
+            "sha": "b73666087fa5751b7a034403664291cf3fb9f301",
             "username": "kokkos"
         },
         "kokkos-utils": {
