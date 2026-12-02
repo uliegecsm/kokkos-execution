@@ -1,4 +1,5 @@
 add_one_test(NAME bulk)
+add_one_test(NAME completion_signatures)
 add_one_test(NAME continues_on)
 add_one_test(NAME diagnostics.failure)
 add_one_test(NAME domain)
