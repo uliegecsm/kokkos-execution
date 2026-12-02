@@ -27,9 +27,9 @@ import kokkos.core;
 namespace Tests::Utils {
 
 //! @test Check whether the sender can be nothrow applied for @c stdexec::sync_wait.
-template <typename Domain, stdexec::sender Sndr>
+template <typename Domain, stdexec::sender Sndr, typename Env>
 consteval bool check_nothrow_apply_sender() {
-    static_assert(stdexec::__never_sends<stdexec::set_error_t, Sndr>);
+    static_assert(stdexec::__never_sends<stdexec::set_error_t, Sndr, Env>);
     static_assert(Tests::Utils::has_nothrow_apply_sender<Domain, stdexec::sync_wait_t, Sndr>);
     static_assert(!Tests::Utils::has_nothrow_apply_sender<stdexec::sync_wait_t, Sndr>);
     return true;

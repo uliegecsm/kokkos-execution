@@ -141,7 +141,7 @@ TEST_F(TEST_CATEGORY(OpStateTest), remains_on_graph_for_non_dependent_sender) {
 
     using sndr_t = decltype(sndr);
 
-    static_assert(!stdexec::dependent_sender<sndr_t>);
+    static_assert(stdexec::dependent_sender<sndr_t>);
 
     using outer_t = stdexec::connect_result_t<sndr_t, sync_wait_rcvr_t>;
     using inner_t = typename outer_t::inner_op_state_t;

@@ -74,9 +74,9 @@ TEST_F(SplitTest, within) {
     auto branch_c = std::move(fork) | stdexec::continues_on(esc.get_scheduler()) | THEN_INCREMENT_ATOMIC(System, data)
                   | THEN_INCREMENT_ATOMIC(System, data);
 
-    static_assert(!stdexec::dependent_sender<decltype(branch_a)>);
+    static_assert(stdexec::dependent_sender<decltype(branch_a)>);
     static_assert(stdexec::dependent_sender<decltype(branch_b)>);
-    static_assert(!stdexec::dependent_sender<decltype(branch_c)>);
+    static_assert(stdexec::dependent_sender<decltype(branch_c)>);
 
     stdexec::sender auto w_a = stdexec::when_all(std::move(branch_a), std::move(branch_b), std::move(branch_c));
 
