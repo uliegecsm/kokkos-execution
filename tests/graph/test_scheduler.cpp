@@ -4,6 +4,7 @@
 
 #include "tests/utils/category.hpp"
 #include "tests/utils/check_scheduler.hpp"
+#include "tests/utils/env.hpp"
 #include "tests/utils/graph_context.hpp"
 #include "tests/utils/sink_receiver.hpp"
 
@@ -110,9 +111,14 @@ static_assert(test_schedule_sender_attrs_queries());
 
 //! @test Check completion signatures of @ref Kokkos::Execution::GraphImpl::Scheduler::Sender.
 consteval bool test_schedule_sender_completion_signatures() {
-    constexpr auto completions = stdexec::completion_signatures<stdexec::set_value_t()>{};
+    static_assert(stdexec::dependent_sender<graph_schedule_sender_t>);
 
-    static_assert(stdexec::get_completion_signatures<graph_schedule_sender_t>() == completions);
+    static_assert(
+        stdexec::get_completion_signatures<graph_schedule_sender_t, stdexec::env<>>()
+        == stdexec::completion_signatures<stdexec::set_value_t()>{});
+    static_assert(
+        stdexec::get_completion_signatures<graph_schedule_sender_t, Tests::Utils::env_with_stop_token_t>()
+        == stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_stopped_t()>{});
 
     return true;
 }
@@ -158,3 +164,11 @@ consteval bool test_schedule_sender_opstate() {
 static_assert(test_schedule_sender_opstate());
 
 } // namespace Tests::GraphImpl
+
+namespace Tests::Utils {
+STDEXEC_PP_EVAL(
+    INSTANTIATE_TYPED_TEST_SUITE_P,
+    TEST_CATEGORY(StopRequestedTestGraphInstantiation),
+    TEST_CATEGORY(StopRequestedTest),
+    ::testing::Types<Kokkos::Execution::GraphContext<TEST_EXECUTION_SPACE>>);
+} // namespace Tests::Utils

@@ -179,15 +179,18 @@ TEST_F(BulkTest, bulk) {
 
     using chain_t = decltype(chain);
 
+    static_assert(stdexec::dependent_sender<chain_t>);
+
     //! The chain completes in @ref Kokkos::Execution::ExecutionSpaceImpl::Domain.
     static_assert(std::same_as<
-                  stdexec::__detail::__completing_domain_t<stdexec::set_value_t, chain_t>,
+                  stdexec::__detail::__completing_domain_t<stdexec::set_value_t, chain_t, stdexec::env<>>,
                   Kokkos::Execution::ExecutionSpaceImpl::Domain
     >);
 
     //! It has a completion scheduler for the value channel.
     static_assert(std::same_as<
-                  decltype(stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(chain))),
+                  decltype(stdexec::get_completion_scheduler<stdexec::set_value_t>(
+                      stdexec::get_env(chain), stdexec::env<>{})),
                   scheduler_t
     >);
 

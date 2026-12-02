@@ -33,7 +33,8 @@ class TEST_CATEGORY(SyncWaitTest)
 //! @test Check whether the sender can be nothrow applied.
 static_assert(Tests::Utils::check_nothrow_apply_sender<
               Kokkos::Execution::ExecutionSpaceImpl::Domain,
-              typename TEST_CATEGORY(SyncWaitTest)::schedule_sender_t
+              typename TEST_CATEGORY(SyncWaitTest)::schedule_sender_t,
+              stdexec::env<>
 >());
 
 } // namespace ExecutionSpaceImpl

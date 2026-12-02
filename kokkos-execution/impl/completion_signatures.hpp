@@ -16,12 +16,15 @@ namespace Kokkos::Execution::Impl {
  */
 template <stdexec::sender Sndr, stdexec::__valid_completion_signatures ExtraSigs, typename... Env>
 consteval auto completion_signatures_add() {
-    constexpr auto completions = stdexec::get_completion_signatures<Sndr, Env...>();
+    auto completions = stdexec::get_completion_signatures<Sndr, Env...>(); // NOLINT(misc-const-correctness)
+    using completions_t = decltype(completions);
 
-    if constexpr (stdexec::__sends<stdexec::set_value_t, Sndr, Env...>) {
-        return stdexec::__concat_completion_signatures(completions, ExtraSigs{});
-    } else {
-        return completions;
+    STDEXEC_IF_OK(completions) {
+        if constexpr (completions_t::__count(stdexec::set_value_t()) != 0) {
+            return stdexec::__concat_completion_signatures_t<completions_t, ExtraSigs>{};
+        } else {
+            return completions;
+        }
     }
 }
 

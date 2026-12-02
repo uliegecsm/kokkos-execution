@@ -184,6 +184,8 @@ TEST_F(ThenTest, then_schedule) {
 
     using sndr_t = decltype(sndr);
 
+    static_assert(stdexec::dependent_sender<sndr_t>);
+
     static_assert(std::same_as<
                   stdexec::transform_sender_result_t<sndr_t, stdexec::env<>>,
                   Kokkos::Execution::GraphImpl::ThenSender<
@@ -195,13 +197,13 @@ TEST_F(ThenTest, then_schedule) {
 
     //! The sender completes on the @ref Kokkos::Execution::GraphImpl::Domain domain.
     static_assert(std::same_as<
-                  stdexec::__detail::__completing_domain_t<stdexec::set_value_t, sndr_t>,
+                  stdexec::__detail::__completing_domain_t<stdexec::set_value_t, sndr_t, stdexec::env<>>,
                   Kokkos::Execution::GraphImpl::Domain
     >);
 
     //! It has a completion scheduler for the value channel.
     static_assert(std::same_as<
-                  Kokkos::Execution::Impl::completion_scheduler_of_t<stdexec::set_value_t, sndr_t>,
+                  Kokkos::Execution::Impl::completion_scheduler_of_t<stdexec::set_value_t, sndr_t, stdexec::env<>>,
                   typename ThenTest::scheduler_t
     >);
 
@@ -273,11 +275,11 @@ TEST_F(ThenTest, then_starts_on) {
 
     using starts_on_t = decltype(starts_on);
 
-    //! It is not a dependent sender.
+    //! It is a dependent sender.
     static_assert(stdexec::__has_eptr_completion<chain_t>);
-    static_assert(!stdexec::dependent_sender<starts_on_t>);
+    static_assert(stdexec::dependent_sender<starts_on_t>);
     static_assert(
-        stdexec::get_completion_signatures<starts_on_t>()
+        stdexec::get_completion_signatures<starts_on_t, stdexec::env<>>()
         == stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr)>{});
 
     //! It has a completion scheduler for the value channel.

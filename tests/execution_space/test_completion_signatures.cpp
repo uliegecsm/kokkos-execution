@@ -26,8 +26,7 @@ consteval bool test_completion_signatures() {
 
     using sndr_t = decltype(stdexec::schedule(std::declval<context_t>().get_scheduler()) | stdexec::then(functor_t{}));
 
-    static_assert(
-        stdexec::get_completion_signatures<sndr_t>() == stdexec::completion_signatures<stdexec::set_value_t()>{});
+    static_assert(stdexec::dependent_sender<sndr_t>);
 
     static_assert(
         stdexec::get_completion_signatures<sndr_t, stdexec::env<>>()
