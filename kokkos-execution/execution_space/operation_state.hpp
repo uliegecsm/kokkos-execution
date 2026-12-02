@@ -9,6 +9,7 @@
 #include "kokkos-execution/impl/get_exec.hpp"
 #include "kokkos-execution/impl/immovable.hpp"
 #include "kokkos-execution/impl/make_op_state.hpp"
+#include "kokkos-execution/impl/pack_indexing.hpp"
 #include "kokkos-execution/impl/receiver.hpp"
 #include "kokkos-execution/impl/sender_concepts.hpp"
 #include "kokkos-execution/impl/submitted.hpp"
@@ -43,23 +44,26 @@ consteval auto select_completion_signal_policy() {
     }
 }
 
-template <stdexec::receiver Rcvr, Closure Clsr, Closure... Clsrs>
-requires(std::same_as<typename Clsr::execution_space, typename Clsrs::execution_space> && ...)
+template <stdexec::receiver Rcvr, Closure... Clsrs>
+requires(sizeof...(Clsrs) > 0)
 struct OpStateBase {
-    using execution_space = typename Clsr::execution_space;
+    using execution_space = typename Impl::pack_element_t<0, Clsrs...>::execution_space;
+
+    //! Ensure that all closures are on the same execution space type.
+    static_assert((std::same_as<typename Clsrs::execution_space, execution_space> && ...));
 
     using completion_signal_policy_t = decltype(select_completion_signal_policy<execution_space, Rcvr>());
     using completion_signal_t = Impl::CompletionSignal<completion_signal_policy_t, execution_space, Rcvr>;
-    using closures_t = stdexec::__tuple<Clsr, Clsrs...>;
+    using closures_t = stdexec::__tuple<Clsrs...>;
 
     completion_signal_t completion_signal;
     closures_t clsrs;
 
-    constexpr explicit OpStateBase(Rcvr rcvr, Clsr&& clsr_, Clsrs&&... clsrs_) noexcept(
-        std::is_nothrow_constructible_v<completion_signal_t, Rcvr&&> && std::is_nothrow_move_constructible_v<Clsr>
+    constexpr explicit OpStateBase(Rcvr rcvr, Clsrs&&... clsrs_) noexcept(
+        std::is_nothrow_constructible_v<completion_signal_t, Rcvr&&>
         && (std::is_nothrow_move_constructible_v<Clsrs> && ...))
         : completion_signal(std::move(rcvr))
-        , clsrs(stdexec::__mktuple(std::move(clsr_), std::move(clsrs_)...)) {
+        , clsrs(stdexec::__mktuple(std::move(clsrs_)...)) {
     }
 
     void complete(stdexec::set_value_t) noexcept {

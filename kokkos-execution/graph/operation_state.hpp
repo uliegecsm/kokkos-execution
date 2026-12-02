@@ -28,6 +28,7 @@ import kokkos.graph_impl;
 #include "kokkos-execution/impl/dispatch_label.hpp"
 #include "kokkos-execution/impl/immovable.hpp"
 #include "kokkos-execution/impl/make_op_state.hpp"
+#include "kokkos-execution/impl/pack_indexing.hpp"
 #include "kokkos-execution/impl/receiver.hpp"
 #include "kokkos-execution/impl/sender_concepts.hpp"
 #include "kokkos-execution/impl/submitted.hpp"
@@ -183,17 +184,20 @@ static auto add_nodes(Predecessor&& predecessor, FirstClosure&& clsr, RestOfClos
 }
 
 //! Operation state that adds all closures as a sequence of nodes.
-template <stdexec::sender Sndr, stdexec::receiver Rcvr, Closure FirstClosure, Closure... RestOfClosures>
+template <stdexec::sender Sndr, stdexec::receiver Rcvr, Closure... Clsrs>
+requires(sizeof...(Clsrs) > 0)
 struct OpState
     : public Impl::Immovable
-    , public OpStateBase<typename FirstClosure::execution_space, Rcvr> {
+    , public OpStateBase<typename Impl::pack_element_t<0, Clsrs...>::execution_space, Rcvr> {
     using operation_state_concept = Impl::SubmittedOperationStateTag;
 
-    using execution_space = typename FirstClosure::execution_space;
-    using device_handle_t = typename FirstClosure::device_handle_t;
+    using execution_space = typename Impl::pack_element_t<0, Clsrs...>::execution_space;
+    using device_handle_t = typename Impl::pack_element_t<0, Clsrs...>::device_handle_t;
+
+    using base_t = OpStateBase<execution_space, Rcvr>;
 
     //! Ensure that all closures are on the same execution space type.
-    static_assert((std::same_as<typename RestOfClosures::execution_space, execution_space> && ...));
+    static_assert((std::same_as<typename Clsrs::execution_space, execution_space> && ...));
 
     using rcvr_t = Impl::Receiver<OpState, stdexec::env_of_t<Rcvr>>;
     using inner_op_state_t = stdexec::connect_result_t<Sndr, rcvr_t>;
@@ -203,10 +207,7 @@ struct OpState
 
     static constexpr bool is_graph_create = std::same_as<graph_composition_policy_t, GraphComposition::Create>;
 
-    using node_t = decltype(add_nodes(
-        std::declval<predecessor_t>(),
-        std::declval<FirstClosure>(),
-        std::declval<RestOfClosures>()...));
+    using node_t = decltype(add_nodes(std::declval<predecessor_t>(), std::declval<Clsrs>()...));
 
     inner_op_state_t inner_op_state;
     [[no_unique_address]]
@@ -217,12 +218,11 @@ struct OpState
     constexpr OpState(
         Sndr&& sndr, // NOLINT(cppcoreguidelines-rvalue-reference-param-not-moved)
         Rcvr rcvr,
-        FirstClosure&& clsr,
-        RestOfClosures&&... clsrs) noexcept(false)
-        : OpStateBase<execution_space, Rcvr>(std::move(rcvr))
+        Clsrs&&... clsrs) noexcept(false)
+        : base_t(std::move(rcvr))
         , inner_op_state(stdexec::connect(std::forward<Sndr>(sndr), rcvr_t{this}))
-        , state{Kokkos::Impl::get_property<device_handle_t>(clsr.node_props)}
-        , node{add_nodes(this->get_predecessor(), std::move(clsr), std::move(clsrs)...)} {
+        , state{Kokkos::Impl::get_property<device_handle_t>(Impl::get<0>(clsrs...).node_props)}
+        , node{add_nodes(this->get_predecessor(), std::move(clsrs)...)} {
 #if defined(KOKKOS_EXECUTION_ENABLE_DEBUG_LOGGING)
         PLOG_INFO << "Operation state graph composition policy is "
                   << Impl::display_string_of<graph_composition_policy_t>() << ", the receiver is of type "
