@@ -131,8 +131,18 @@ TEST_F(OpStateTest, construct_query_and_start) {
     pfor_data_t pfor_data{{"hello from pfor"}, functor_t{.data = witness}, Kokkos::RangePolicy(exec, 2, size)};
     pfor_clsr_t clsr{.state = &esc.m_state, .data = std::move(pfor_data)};
 
-    auto op_state = Kokkos::Execution::ExecutionSpaceImpl::OpState{
-        stdexec::schedule(esc.get_scheduler()), Tests::Utils::SinkReceiver{}, std::move(clsr)};
+    //! @todo Fix this for @c nvcc.
+#if defined(KOKKOS_COMPILER_NVCC)
+    Kokkos::Execution::ExecutionSpaceImpl::OpState<
+        typename OpStateTest::schedule_sender_t,
+        Tests::Utils::SinkReceiver,
+        pfor_clsr_t
+    >
+        op_state
+#else
+    Kokkos::Execution::ExecutionSpaceImpl::OpState op_state
+#endif
+        {stdexec::schedule(esc.get_scheduler()), Tests::Utils::SinkReceiver{}, std::move(clsr)};
 
     ASSERT_EQ(Kokkos::Execution::Impl::get_exec(op_state).get(), exec);
 
