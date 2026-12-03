@@ -1,5 +1,3 @@
-#include <bit>
-
 #include "kokkos-utils/callbacks/RecorderListener.hpp"
 #include "kokkos-utils/tests/scoped/callbacks/Manager.hpp"
 
@@ -280,19 +278,9 @@ TEST_F(TEST_CATEGORY(ParallelReduceTest), range_policy_maxloc_reducer) {
 
 //! @test Check @ref Kokkos::Execution::parallel_reduce with a team policy.
 TEST_F(TEST_CATEGORY(ParallelReduceTest), team_policy) {
-    constexpr int size = 2048;
+    constexpr unsigned int size = 2048;
 
-    const auto [num_teams, team_size] = [&]() {
-//! @c Kokkos hardcodes a maximum team size of 1 on @c HPX. See also https://github.com/kokkos/kokkos/blob/1c6efc105c2366a95fa3d0012b38bbf4c03aecd5/core/src/HPX/Kokkos_HPX.hpp#L742-L747.
-#if defined(KOKKOS_ENABLE_HPX)
-        if constexpr (std::same_as<TEST_EXECUTION_SPACE, Kokkos::Experimental::HPX>) {
-            return std::make_tuple(size, 1);
-        }
-#endif
-        const int team_size_ = std::bit_floor(static_cast<unsigned short>(std::min(exec.concurrency(), size / 2)));
-        return std::make_tuple(size / team_size_, team_size_);
-    }();
-
+    const auto [num_teams, team_size] = Tests::Utils::pick_team_size(exec, size);
     ASSERT_EQ(team_size * num_teams, size);
 
     const view_s_t target(Kokkos::view_alloc(exec, "data - shared space"));

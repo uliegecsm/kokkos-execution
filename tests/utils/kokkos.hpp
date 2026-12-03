@@ -1,6 +1,7 @@
 #ifndef KOKKOS_EXECUTION_TESTS_UTILS_KOKKOS_HPP
 #define KOKKOS_EXECUTION_TESTS_UTILS_KOKKOS_HPP
 
+#include <bit>
 #include <concepts>
 #include <iostream>
 #include <string_view>
@@ -45,6 +46,42 @@ template <typename ViewType>
 requires(ViewType::rank() == 1)
 auto span_from(const ViewType& view) noexcept {
     return std::span{view.data(), view.size()};
+}
+
+//! Choose a team size, based on the concurrency.
+template <Kokkos::ExecutionSpace Exec, std::unsigned_integral T>
+constexpr std::tuple<T, T> pick_team_size(const Exec& exec, const T size) noexcept {
+    static_assert(std::same_as<decltype(exec.concurrency()), int>);
+
+    /**
+     * @c Kokkos hardcodes a maximum team size of 1 on @c HPX.
+     * See also https://github.com/kokkos/kokkos/blob/1c6efc105c2366a95fa3d0012b38bbf4c03aecd5/core/src/HPX/Kokkos_HPX.hpp#L742-L747.
+     */
+#if defined(KOKKOS_ENABLE_HPX)
+    if constexpr (std::same_as<Exec, Kokkos::Experimental::HPX>) {
+        return {size, T{1}};
+    }
+#endif
+
+    //! Every positive @c int must be representable in @c T.
+    static_assert(std::numeric_limits<T>::max() >= std::numeric_limits<int>::max());
+
+    KOKKOS_EXPECTS(size > 0);
+    KOKKOS_EXPECTS(std::has_single_bit(size));
+
+    if (size == 1)
+        return {T{1}, T{1}};
+
+    const int concurrency = exec.concurrency();
+    KOKKOS_EXPECTS(concurrency > 0);
+
+    const T capped = std::min(static_cast<T>(concurrency), size / 2);
+    const T team_size = std::bit_floor(capped);
+
+    KOKKOS_ENSURES(team_size > 0);
+
+    // NOLINTNEXTLINE(clang-analyzer-core.DivideZero)
+    return {size / team_size, team_size};
 }
 
 } // namespace Tests::Utils
