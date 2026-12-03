@@ -42,7 +42,7 @@ struct ScheduleFromOpState
 
     ScheduleFromOpState(Sndr&& sndr, Rcvr rcvr) noexcept( // NOLINT(cppcoreguidelines-rvalue-reference-param-not-moved)
         stdexec::__nothrow_connectable<Sndr&&, rcvr_t>)
-        : base_t(std::move(rcvr))
+        : base_t{std::move(rcvr)}
         , inner_op_state(stdexec::connect(std::forward<Sndr>(sndr), rcvr_t{this})) {
     }
 
