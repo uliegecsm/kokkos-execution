@@ -28,7 +28,7 @@ import kokkos.graph_impl;
 #include "kokkos-execution/impl/dispatch_label.hpp"
 #include "kokkos-execution/impl/immovable.hpp"
 #include "kokkos-execution/impl/make_op_state.hpp"
-#include "kokkos-execution/impl/pack_indexing.hpp"
+#include "kokkos-execution/impl/pack.hpp"
 #include "kokkos-execution/impl/receiver.hpp"
 #include "kokkos-execution/impl/sender_concepts.hpp"
 #include "kokkos-execution/impl/submitted.hpp"
@@ -231,23 +231,21 @@ struct OpState
 #endif
     }
 
-    /**
-     * If the graph composition policy is @ref GraphComposition::Create, return the root node of @ref state graph.
-     * Otherwise, return the result of querying @ref inner_op_state for @ref get_node_t.
-     */
     [[nodiscard]]
-    auto get_predecessor() const noexcept -> const predecessor_t& {
-        if constexpr (is_graph_create) {
+    auto get_predecessor() const noexcept -> const predecessor_t& requires is_graph_create
+    {
 #if defined(KOKKOS_EXECUTION_ENABLE_DEBUG_LOGGING)
-            PLOG_INFO << "The predecessor is the root node of graph " << get_graph_impl_ptr(state.get_root_node())
-                      << '.';
+        PLOG_INFO << "The predecessor is the root node of graph " << get_graph_impl_ptr(state.get_root_node()) << '.';
 #endif
-            return state.get_root_node();
-        } else if constexpr (stdexec::__queryable_with<inner_op_state_t, get_node_t>) {
-            return inner_op_state.query(get_node);
-        } else {
-            return this->completion_signal.rcvr.query(get_node);
-        }
+        return state.get_root_node();
+    }
+
+    [[nodiscard]]
+    auto get_predecessor() const noexcept -> const predecessor_t& requires(!is_graph_create)
+    {
+        //! Ensure that we are returning a stable reference.
+        static_assert(std::is_lvalue_reference_v<predecessor_t>);
+        return GraphComposition::node_of(inner_op_state, this->completion_signal.rcvr);
     }
 
     void complete(stdexec::set_value_t) noexcept {

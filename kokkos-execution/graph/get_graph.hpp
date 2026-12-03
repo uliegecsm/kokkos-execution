@@ -4,6 +4,9 @@
 #include "kokkos-execution/stdexec.hpp"
 
 #include "kokkos-execution/graph/get_node.hpp"
+#include "kokkos-execution/impl/pack.hpp"
+#include "kokkos-execution/impl/queryable.hpp"
+#include "kokkos-execution/impl/type_traits.hpp"
 
 namespace Kokkos::Execution::GraphImpl {
 
@@ -16,18 +19,6 @@ struct get_graph_t : public stdexec::__query<get_graph_t> { };
 
 inline constexpr get_graph_t get_graph{};
 
-#if defined(KOKKOS_COMPILER_GNU)                                                                                       \
-    && (KOKKOS_COMPILER_GNU == 1420 || KOKKOS_COMPILER_GNU == 1520 || KOKKOS_COMPILER_GNU == 1601)
-//! @bug May be related to https://gcc.gnu.org/legacy-ml/gcc-bugs/2019-01/msg01795.html.
-template <typename... Booleans>
-struct gcc_mor_helper {
-    static constexpr bool value = (Booleans::value || ...);
-};
-
-template <typename... Booleans>
-static constexpr bool gcc_mor_v = gcc_mor_helper<Booleans...>::value;
-#endif
-
 //! Inspired by https://github.com/NVIDIA/stdexec/blob/8c5eedd0fcf9a8ebcdb75d988f72f88efcf64a37/include/stdexec/__detail/__completion_behavior.hpp#L33.
 struct GraphComposition {
     //! Attach to the existing graph of the predecessor.
@@ -36,20 +27,16 @@ struct GraphComposition {
     //! Create a new graph and attach after the root node.
     struct Create { };
 
+    //! Index of the first of @p Queryables that is queryable with @ref get_node_t.
+    template <typename... Queryables>
+    static constexpr std::size_t node_source_index_v =
+        Impl::find_first_index_v<Impl::queryable_for<get_node_t>::type, Queryables...>;
+
     //! Use the @ref Attach policy if any @p Queryables is queryable with @ref get_node_t.
     template <typename... Queryables>
-    using policy_t = std::conditional_t<
-#if defined(KOKKOS_COMPILER_GNU)                                                                                       \
-    && (KOKKOS_COMPILER_GNU == 1420 || KOKKOS_COMPILER_GNU == 1520 || KOKKOS_COMPILER_GNU == 1601)
-        gcc_mor_v<stdexec::__mbool<stdexec::__queryable_with<Queryables, get_node_t>>...>,
-#else
-        (stdexec::__queryable_with<Queryables, get_node_t> || ...),
-#endif
-        Attach,
-        Create
-    >;
+    using policy_t = std::conditional_t<(node_source_index_v<Queryables...> < sizeof...(Queryables)), Attach, Create>;
 
-    template <typename Exec, typename... Queryables>
+    template <typename...>
     struct node_helper_t;
 
     template <typename Exec, typename... Queryables>
@@ -58,18 +45,13 @@ struct GraphComposition {
         using type = typename Kokkos::Experimental::Graph<Exec>::root_t;
     };
 
-    template <typename Exec, typename FirstQueryable, typename... RestOfQueryables>
-    requires(
-        std::same_as<policy_t<FirstQueryable, RestOfQueryables...>, Attach>
-        && stdexec::__queryable_with<FirstQueryable, get_node_t>)
-    struct node_helper_t<Exec, FirstQueryable, RestOfQueryables...> {
-        using type = stdexec::__query_result_t<FirstQueryable, get_node_t>;
-    };
-
-    template <typename Exec, typename FirstQueryable, typename... RestOfQueryables>
-    requires(std::same_as<policy_t<FirstQueryable, RestOfQueryables...>, Attach>)
-    struct node_helper_t<Exec, FirstQueryable, RestOfQueryables...> {
-        using type = typename node_helper_t<Exec, RestOfQueryables...>::type;
+    template <typename Exec, typename... Queryables>
+    requires std::same_as<policy_t<Queryables...>, Attach>
+    struct node_helper_t<Exec, Queryables...> {
+        using type = stdexec::__query_result_t<
+            Impl::pack_element_t<node_source_index_v<Queryables...>, Queryables...>,
+            get_node_t
+        >;
     };
 
     /**
@@ -78,6 +60,14 @@ struct GraphComposition {
      */
     template <typename Exec, typename... Queryables>
     using node_t = typename node_helper_t<Exec, Queryables...>::type;
+
+    //! Query the first of @p queryables that is queryable with @ref get_node_t.
+    template <typename... Queryables>
+    requires std::same_as<policy_t<Queryables...>, Attach>
+    [[nodiscard]]
+    static constexpr auto node_of(const Queryables&... queryables) noexcept -> decltype(auto) {
+        return Impl::get<node_source_index_v<Queryables...>>(queryables...).query(get_node);
+    }
 };
 
 } // namespace Kokkos::Execution::GraphImpl
