@@ -1,0 +1,67 @@
+diff --git a/core/src/Kokkos_View.hpp b/core/src/Kokkos_View.hpp
+index c5e6b8765..34c7e3d1f 100644
+--- a/core/src/Kokkos_View.hpp
++++ b/core/src/Kokkos_View.hpp
+@@ -796,7 +796,9 @@ class View
+ #endif
+ #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
+   KOKKOS_FUNCTION
+-  View(const View& other) : base_t{other} {
++  View(const View& other) noexcept(!has_hooks_policy &&
++                                   std::is_nothrow_copy_constructible_v<base_t>)
++      : base_t{other} {
+     if constexpr (has_hooks_policy) {
+       KOKKOS_IF_ON_HOST((hooks_policy::copy_construct(*this, other);))
+     }
+@@ -817,7 +819,9 @@ class View
+ 
+ #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
+   KOKKOS_FUNCTION
+-  View(View&& other) : base_t{std::move(static_cast<base_t&&>(other))} {
++  View(View&& other) noexcept(!has_hooks_policy &&
++                              std::is_nothrow_move_constructible_v<base_t>)
++      : base_t{std::move(static_cast<base_t&&>(other))} {
+     if constexpr (has_hooks_policy) {
+       KOKKOS_IF_ON_HOST((hooks_policy::move_construct(*this, other);))
+     }
+@@ -838,7 +842,8 @@ class View
+ 
+ #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
+   KOKKOS_FUNCTION
+-  View& operator=(const View& other) {
++  View& operator=(const View& other) noexcept(
++      !has_hooks_policy && std::is_nothrow_copy_assignable_v<base_t>) {
+     base_t::operator=(other);
+ 
+     if constexpr (has_hooks_policy) {
+@@ -871,7 +876,8 @@ class View
+ // differently
+ #ifdef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND
+   KOKKOS_FUNCTION
+-  View& operator=(View&& other) {
++  View& operator=(View&& other) noexcept(
++      !has_hooks_policy && std::is_nothrow_move_assignable_v<base_t>){
+     base_t::operator=(std::move(static_cast<base_t&&>(other)));
+ 
+     if constexpr (has_hooks_policy) {
+diff --git a/core/unit_test/TestViewMove.hpp b/core/unit_test/TestViewMove.hpp
+index 2311bb25d..c22ae70e9 100644
+--- a/core/unit_test/TestViewMove.hpp
++++ b/core/unit_test/TestViewMove.hpp
+@@ -238,9 +238,6 @@ TEST(TEST_CATEGORY, view_moved_from) {
+ #endif
+ }
+ 
+-#if !(defined(KOKKOS_COMPILER_NVCC) || defined(KOKKOS_COMPILER_NVHPC) || \
+-      (defined(KOKKOS_COMPILER_CLANG) && KOKKOS_COMPILER_CLANG < 1600 && \
+-       defined(KOKKOS_ENABLE_CUDA)))
+ constexpr bool test_view_is_nothrow_move_constructible() {
+   static_assert(
+       std::is_nothrow_move_constructible_v<Kokkos::View<int*, TEST_EXECSPACE>>);
+@@ -254,6 +251,5 @@ constexpr bool test_view_is_nothrow_move_constructible() {
+   return true;
+ }
+ static_assert(test_view_is_nothrow_move_constructible());
+-#endif
+ 
+ }  // namespace
