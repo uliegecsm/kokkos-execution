@@ -170,7 +170,7 @@ target_sources(
             kokkos-execution/impl/make_policy.hpp
             kokkos-execution/impl/optional_ref.hpp
             kokkos-execution/impl/optional_storage.hpp
-            kokkos-execution/impl/pack_indexing.hpp
+            kokkos-execution/impl/pack.hpp
             kokkos-execution/impl/properties.hpp
             kokkos-execution/impl/queryable.hpp
             kokkos-execution/impl/receiver.hpp

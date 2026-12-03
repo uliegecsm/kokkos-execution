@@ -9,7 +9,7 @@
 #include "kokkos-execution/impl/get_exec.hpp"
 #include "kokkos-execution/impl/immovable.hpp"
 #include "kokkos-execution/impl/make_op_state.hpp"
-#include "kokkos-execution/impl/pack_indexing.hpp"
+#include "kokkos-execution/impl/pack.hpp"
 #include "kokkos-execution/impl/receiver.hpp"
 #include "kokkos-execution/impl/sender_concepts.hpp"
 #include "kokkos-execution/impl/submitted.hpp"

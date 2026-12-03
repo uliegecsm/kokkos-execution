@@ -6,6 +6,8 @@
 
 #include "Kokkos_Macros.hpp"
 
+#include "stdexec/__detail/__meta.hpp"
+
 namespace Kokkos::Execution::Impl {
 
 /**
@@ -22,6 +24,11 @@ namespace Kokkos::Execution::Impl {
  * Avoids @c clang-tidy @c bugprone-use-after-move heuristic issues.
  */ // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define KOKKOS_EXECUTION_IMPL_FORWARD_THIS(_Self_, _self_)     static_cast<_Self_&&>(_self_)
+
+//! Index of the first @c T in @p Ts for which @c Predicate<T>::value is @c true, or @c sizeof...(Ts) if none.
+template <template <typename> typename Predicate, typename... Ts>
+inline constexpr std::size_t find_first_index_v =
+    sizeof...(Ts) - stdexec::__mcall<stdexec::__mfind_if<stdexec::__q1<Predicate>, stdexec::__msize>, Ts...>::value;
 
 } // namespace Kokkos::Execution::Impl
 

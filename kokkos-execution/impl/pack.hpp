@@ -1,15 +1,15 @@
-#ifndef KOKKOS_EXECUTION_IMPL_PACK_INDEXING_HPP
-#define KOKKOS_EXECUTION_IMPL_PACK_INDEXING_HPP
+#ifndef KOKKOS_EXECUTION_IMPL_PACK_HPP
+#define KOKKOS_EXECUTION_IMPL_PACK_HPP
 
 #include "kokkos-execution/stdexec.hpp"
 
 /**
  * @file
  *
- * This file contains utilities to select one element of a pack.
+ * This file contains utilities related to packs.
  *
  * If @c C++26 pack indexing (see @cite P2662R3) is available, it is used.
- * Otherwise, the element is selected through @c stdexec utilities.
+ * Otherwise, @c stdexec utilities are used.
  */
 
 // NOLINTBEGIN(cppcoreguidelines-macro-usage)
@@ -51,4 +51,4 @@ constexpr auto get(Ts&&... values) noexcept -> decltype(auto) {
 
 } // namespace Kokkos::Execution::Impl
 
-#endif // KOKKOS_EXECUTION_IMPL_PACK_INDEXING_HPP
+#endif // KOKKOS_EXECUTION_IMPL_PACK_HPP
