@@ -162,4 +162,35 @@ struct EventDiscardMatcher {
 #    define FIX_NVCC_LAMBDA_RETURN_TYPE(...)
 #endif
 
+/**
+ * Creates a pair of matchers for a @ref Kokkos::Execution::Impl::RecordEvent event, and its
+ * matching @ref Kokkos::Execution::Impl::WaitEvent.
+ */
+template <Kokkos::ExecutionSpace Exec>
+auto matchers_for_paired_record_and_wait(const Exec& exec) {
+    const auto link = std::make_shared<std::optional<std::uint64_t>>();
+
+    auto record_event_matcher = ARecordEvent(
+        testing::AllOf(
+            testing::Field(
+                &Kokkos::Execution::Impl::RecordEvent::dev_id,
+                testing::Eq(Kokkos::Tools::Experimental::device_id(exec))),
+            testing::Truly([link](const Kokkos::Execution::Impl::RecordEvent& event) {
+                link->emplace(event.event_id);
+                return true;
+            })));
+
+    auto wait_event_matcher = AWaitEvent(
+        testing::Field(
+            &Kokkos::Execution::Impl::WaitEvent::event_id, testing::Truly([link](const std::uint64_t event_id) {
+                if (!link->has_value())
+                    return false;
+                return link->value() == event_id;
+            })),
+        testing::Field(
+            &Kokkos::Execution::Impl::WaitEvent::dev_id, testing::Eq(Kokkos::Execution::Impl::invalid_dev_id)));
+
+    return std::pair{std::move(record_event_matcher), std::move(wait_event_matcher)};
+}
+
 #endif // KOKKOS_EXECUTION_TESTS_UTILS_CALLBACK_MATCHERS_HPP
