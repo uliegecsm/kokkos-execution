@@ -25,4 +25,23 @@
         return KOKKOS_IMPL_STRIP_PARENS(_type_){__VA_ARGS__};                                                          \
     }
 
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define KOKKOS_EXECUTION_NOEXCEPT_INIT_TYPE(_id_, _type_, ...) _type_ __VA_ARGS__
+
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define KOKKOS_EXECUTION_NOEXCEPT_INIT_ID(_id_, _type_, ...)   _id_ __VA_ARGS__
+
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define KOKKOS_EXECUTION_NOEXCEPT_INIT_ONE_NOEXCEPT(_item_)    &&noexcept(KOKKOS_EXECUTION_NOEXCEPT_INIT_TYPE _item_)
+
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define KOKKOS_EXECUTION_NOEXCEPT_INIT_ONE_INIT(_item_)        , KOKKOS_EXECUTION_NOEXCEPT_INIT_ID _item_
+
+//! Useful to deduce the @c noexcept expression from the member initializer list. // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define KOKKOS_EXECUTION_NOEXCEPT_INIT(_first_, ...)                                                                   \
+    noexcept(noexcept(KOKKOS_EXECUTION_NOEXCEPT_INIT_TYPE _first_)                                                     \
+                 STDEXEC_PP_FOR_EACH(KOKKOS_EXECUTION_NOEXCEPT_INIT_ONE_NOEXCEPT, __VA_ARGS__))                        \
+        : KOKKOS_EXECUTION_NOEXCEPT_INIT_ID _first_                                                                    \
+        STDEXEC_PP_FOR_EACH(KOKKOS_EXECUTION_NOEXCEPT_INIT_ONE_INIT, __VA_ARGS__)
+
 #endif // KOKKOS_EXECUTION_IMPL_MACROS_HPP

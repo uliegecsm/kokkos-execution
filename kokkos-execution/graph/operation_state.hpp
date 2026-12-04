@@ -154,10 +154,6 @@ struct OpStateBase {
 
     completion_signal_t completion_signal;
 
-    constexpr explicit OpStateBase(Rcvr rcvr) noexcept(std::is_nothrow_constructible_v<completion_signal_t, Rcvr&&>)
-        : completion_signal(std::move(rcvr)) {
-    }
-
     template <typename Error>
     void complete(stdexec::set_error_t, Error&& error) noexcept {
         stdexec::set_error(std::move(completion_signal.rcvr), std::forward<Error>(error));
@@ -171,17 +167,15 @@ struct OpStateBase {
 //! Add all nodes as a sequence. Hence, only the first node may be added after the root node.
 template <typename Predecessor, Closure FirstClosure>
 requires NodeRef<std::remove_cvref_t<Predecessor>>
-static auto add_nodes(Predecessor&& predecessor, FirstClosure&& clsr) {
-    return std::forward<FirstClosure>(clsr).add_node(std::forward<Predecessor>(predecessor));
-}
+static auto add_nodes(Predecessor&& predecessor, FirstClosure&& clsr)
+    STDEXEC_AUTO_RETURN(std::forward<FirstClosure>(clsr).add_node(std::forward<Predecessor>(predecessor)))
 
 template <typename Predecessor, Closure FirstClosure, Closure... RestOfClosures>
 requires NodeRef<std::remove_cvref_t<Predecessor>> && (sizeof...(RestOfClosures) > 0)
-static auto add_nodes(Predecessor&& predecessor, FirstClosure&& clsr, RestOfClosures&&... clsrs) {
-    return add_nodes(
+static auto
+    add_nodes(Predecessor&& predecessor, FirstClosure&& clsr, RestOfClosures&&... clsrs) STDEXEC_AUTO_RETURN(add_nodes(
         std::forward<FirstClosure>(clsr).add_node(std::forward<Predecessor>(predecessor)),
-        std::forward<RestOfClosures>(clsrs)...);
-}
+        std::forward<RestOfClosures>(clsrs)...))
 
 //! Operation state that adds all closures as a sequence of nodes.
 template <stdexec::sender Sndr, stdexec::receiver Rcvr, Closure... Clsrs>
@@ -214,15 +208,15 @@ struct OpState
     state_t state;
     node_t node;
 
-    //! @warning Unconditionally **not** @c noexcept because both graph and node construction may throw.
     constexpr OpState(
         Sndr&& sndr, // NOLINT(cppcoreguidelines-rvalue-reference-param-not-moved)
         Rcvr rcvr,
-        Clsrs&&... clsrs) noexcept(false)
-        : base_t(std::move(rcvr))
-        , inner_op_state(stdexec::connect(std::forward<Sndr>(sndr), rcvr_t{this}))
-        , state{Kokkos::Impl::get_property<device_handle_t>(Impl::get<0>(clsrs...).node_props)}
-        , node{add_nodes(this->get_predecessor(), std::move(clsrs)...)} {
+        Clsrs&&... clsrs)
+        KOKKOS_EXECUTION_NOEXCEPT_INIT(
+            (base_t, base_t, {.completion_signal = {std::move(rcvr)}}),
+            (inner_op_state, inner_op_state_t, (stdexec::connect(std::forward<Sndr>(sndr), rcvr_t{this}))),
+            (state, state_t, {Kokkos::Impl::get_property<device_handle_t>(Impl::get<0>(clsrs...).node_props)}),
+            (node, node_t, {add_nodes(this->get_predecessor(), std::move(clsrs)...)})) {
 #if defined(KOKKOS_EXECUTION_ENABLE_DEBUG_LOGGING)
         PLOG_INFO << "Operation state graph composition policy is "
                   << Impl::display_string_of<graph_composition_policy_t>() << ", the receiver is of type "

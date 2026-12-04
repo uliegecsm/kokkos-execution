@@ -56,13 +56,6 @@ struct OpStateBase {
     completion_signal_t completion_signal;
     closures_t clsrs;
 
-    constexpr explicit OpStateBase(Rcvr rcvr, Clsrs&&... clsrs_) noexcept(
-        std::is_nothrow_constructible_v<completion_signal_t, Rcvr&&>
-        && (std::is_nothrow_move_constructible_v<Clsrs> && ...))
-        : completion_signal(std::move(rcvr))
-        , clsrs(stdexec::__mktuple(std::move(clsrs_)...)) {
-    }
-
     void complete(stdexec::set_value_t) noexcept {
         this->submit();
     }
@@ -107,11 +100,6 @@ struct OpState
 
     using inner_op_state_t = stdexec::connect_result_t<Sndr, rcvr_t>;
 
-    static constexpr bool op_state_base_is_nothrow_constructible =
-        std::is_nothrow_constructible_v<base_t, Rcvr&&, Clsrs&&...>;
-
-    static constexpr bool inner_op_state_is_nothrow_constructible = stdexec::__nothrow_connectable<Sndr&&, rcvr_t>;
-
     inner_op_state_t inner_op_state;
 
     //! @bug Needed only for @ref test_any_sender.cpp.
@@ -119,13 +107,19 @@ struct OpState
     STDEXEC_IMMOVABLE(OpState);
 #endif
 
+    PRAGMA_DIAGNOSTIC_PUSH
+    PRAGMA_DIAGNOSTIC_IGNORED("-Wmissing-braces")
+
     constexpr explicit OpState(
         Sndr&& sndr, // NOLINT(cppcoreguidelines-rvalue-reference-param-not-moved)
         Rcvr rcvr_,
-        Clsrs&&... clsrs_) noexcept(op_state_base_is_nothrow_constructible && inner_op_state_is_nothrow_constructible)
-        : base_t(std::move(rcvr_), std::move(clsrs_)...)
-        , inner_op_state(stdexec::connect(std::forward<Sndr>(sndr), rcvr_t{this})) {
+        Clsrs&&... clsrs_)
+        KOKKOS_EXECUTION_NOEXCEPT_INIT(
+            (base_t, base_t, {.completion_signal = {std::move(rcvr_)}, .clsrs = {std::move(clsrs_)...}}),
+            (inner_op_state, inner_op_state_t, (stdexec::connect(std::forward<Sndr>(sndr), rcvr_t{this})))) {
     }
+
+    PRAGMA_DIAGNOSTIC_POP
 
     void start() & noexcept {
         stdexec::start(inner_op_state);
