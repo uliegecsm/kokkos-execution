@@ -4,7 +4,9 @@
 #ifdef KOKKOS_ENABLE_EXPERIMENTAL_CXX20_MODULES
 import kokkos.core;
 #else
-#    include "Kokkos_Core.hpp"
+#    include "Kokkos_InitializeFinalize.hpp"
+#    include "impl/Kokkos_Profiling.hpp"
+#    include "impl/Kokkos_RuntimeInfo.hpp"
 #endif
 
 //! Entry point that will initialize both <tt>Google Test</tt> and @c Kokkos.
