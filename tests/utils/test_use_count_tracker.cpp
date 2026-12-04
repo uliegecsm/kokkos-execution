@@ -142,7 +142,7 @@ TEST_F(UseCountTrackerTest, move_construction_transfers_without_counting) {
     EXPECT_THAT(l_a.m_state.get(), testing::IsNull()); // NOLINT(bugprone-use-after-move)
     EXPECT_THAT(l_b.m_state.get(), testing::Not(testing::IsNull()));
 
-    const Utils::Functors::UseCountTracker l_c = l_a; // NOLINT(bugprone-use-after-move)
+    const Utils::Functors::UseCountTracker l_c = l_a; // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
 
     EXPECT_EQ(source.use_count(), 1);
     EXPECT_EQ(source.high_water(), 1);
