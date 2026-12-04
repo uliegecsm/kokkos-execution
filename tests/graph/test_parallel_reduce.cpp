@@ -81,9 +81,9 @@ consteval bool test_sndr_traits() {
     static_assert(Kokkos::Execution::Impl::dispatching_sender<pred_sndr_t> == ExptIsDispatchingSender);
 
     //! Has the expected completion signatures.
-    static_assert(!stdexec::dependent_sender<pred_sndr_t>);
+    static_assert(stdexec::dependent_sender<pred_sndr_t>);
     static_assert(
-        stdexec::get_completion_signatures<pred_sndr_t>()
+        stdexec::get_completion_signatures<pred_sndr_t, stdexec::env<>>()
         == stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr)>{});
 
     //! Has the expected completion domain.
@@ -270,9 +270,9 @@ TEST_F(TEST_CATEGORY(ParallelReduceTest), starts_on_parallel_region) {
     using starts_on_t = decltype(starts_on);
 
     static_assert(stdexec::__has_eptr_completion<chain_t>);
-    static_assert(!stdexec::dependent_sender<starts_on_t>);
+    static_assert(stdexec::dependent_sender<starts_on_t>);
     static_assert(
-        stdexec::get_completion_signatures<starts_on_t>()
+        stdexec::get_completion_signatures<starts_on_t, stdexec::env<>>()
         == stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr)>{});
 
     const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(starts_on));
