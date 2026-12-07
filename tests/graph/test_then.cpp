@@ -94,7 +94,7 @@ consteval bool test_sndr_nothrow_transformable() {
 
     static_assert(std::same_as<
                   sndr_then_t,
-                  stdexec::then_t::__sender<
+                  stdexec::__then_sender<
                       Tests::Utils::Functors::NoOp<false, false, false>,
                       typename ThenTest::schedule_sender_t
                   >
@@ -188,7 +188,7 @@ TEST_F(ThenTest, then_schedule) {
                   stdexec::transform_sender_result_t<sndr_t, stdexec::env<>>,
                   Kokkos::Execution::GraphImpl::ThenSender<
                       TEST_EXECUTION_SPACE,
-                      stdexec::then_t::__sender<functor_t, typename ThenTest::schedule_sender_t>,
+                      stdexec::__then_sender<functor_t, typename ThenTest::schedule_sender_t>,
                       functor_t
                   >
     >);

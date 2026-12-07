@@ -247,7 +247,7 @@ consteval bool test_parallel_for_many_properties() {
     static_assert(std::same_as<
                   decltype(clsr_props),
                   const Kokkos::Execution::Impl::ParallelForSender<
-                      stdexec::just_t::__sender<>,
+                      stdexec::__just_sender<>,
                       Kokkos::Execution::Impl::ParallelForData<
                           functor_t,
                           Kokkos::dims<1, int>,

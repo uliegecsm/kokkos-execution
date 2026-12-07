@@ -121,10 +121,9 @@ consteval bool test_sndr_nothrow_transformable() {
 
     static_assert(std::same_as<
                   continues_on_sndr_t,
-                  stdexec::__facade::__sender<
-                      stdexec::continues_on_t,
+                  stdexec::__continues_on_sender<
                       typename TEST_CATEGORY(ContinuesOnTest)::scheduler_t,
-                      stdexec::__facade::__sender<stdexec::schedule_from_t, stdexec::__, stdexec::just_t::__sender<>>
+                      stdexec::__schedule_from_sender<stdexec::__just_sender<>>
                   >
     >);
 
@@ -140,11 +139,7 @@ consteval bool test_sndr_nothrow_transformable() {
 
     static_assert(std::same_as<
                   schedule_from_sndr_t,
-                  stdexec::__facade::__sender<
-                      stdexec::schedule_from_t,
-                      stdexec::__,
-                      typename TEST_CATEGORY(ContinuesOnTest)::schedule_sender_t
-                  >
+                  stdexec::__schedule_from_sender<typename TEST_CATEGORY(ContinuesOnTest)::schedule_sender_t>
     >);
 
     static_assert(stdexec::__detail::__has_nothrow_transform_sender<
@@ -176,22 +171,14 @@ TEST_F(TEST_CATEGORY(ContinuesOnTest), then_continues_on_single_thread_context_c
               | stdexec::continues_on(stc.get_scheduler()) | stdexec::continues_on(gctx.get_scheduler())
               | stdexec::then(functor_t{.prev = 4, .value = 3, .data = data.data()});
 
-    using inner_sndr_t = stdexec::__facade::__sender<
-        stdexec::continues_on_t,
+    using inner_sndr_t = stdexec::__continues_on_sender<
         typename TEST_CATEGORY(ContinuesOnTest)::scheduler_t,
-        stdexec::__facade::__sender<
-            stdexec::schedule_from_t,
-            stdexec::__,
-            stdexec::__facade::__sender<
-                stdexec::continues_on_t,
-                stdexec::run_loop::scheduler,
-                stdexec::__facade::__sender<
-                    stdexec::schedule_from_t,
-                    stdexec::__,
-                    stdexec::then_t::__sender<functor_t, typename TEST_CATEGORY(ContinuesOnTest)::schedule_sender_t>
-                >
+        stdexec::__schedule_from_sender<stdexec::__continues_on_sender<
+            stdexec::run_loop::scheduler,
+            stdexec::__schedule_from_sender<
+                stdexec::__then_sender<functor_t, typename TEST_CATEGORY(ContinuesOnTest)::schedule_sender_t>
             >
-        >
+        >>
     >;
 
     using transform_sender_result_t =

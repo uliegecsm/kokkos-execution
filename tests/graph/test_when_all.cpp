@@ -102,11 +102,9 @@ consteval bool test_sndr_nothrow_transformable() {
 
     static_assert(std::same_as<
                   when_all_sndr_t,
-                  stdexec::__facade::__sender<
-                      stdexec::when_all_t,
-                      stdexec::__,
+                  stdexec::__when_all_sender<
                       typename TEST_CATEGORY(WhenAllTest)::schedule_sender_t,
-                      stdexec::then_t::__sender<
+                      stdexec::__then_sender<
                           Tests::Utils::Functors::NoOp<false, false, false>,
                           typename TEST_CATEGORY(WhenAllTest)::schedule_sender_t
                       >

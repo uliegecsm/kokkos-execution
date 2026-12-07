@@ -23,11 +23,7 @@ consteval bool check_continues_on() {
     //! Check the complete sender type.
     static_assert(std::same_as<
                   sndr_t,
-                  stdexec::__facade::__sender<
-                      stdexec::continues_on_t,
-                      Schd,
-                      stdexec::__facade::__sender<stdexec::schedule_from_t, stdexec::__, stdexec::just_t::__sender<>>
-                  >
+                  stdexec::__continues_on_sender<Schd, stdexec::__schedule_from_sender<stdexec::__just_sender<>>>
     >);
 
     //! Diagnose any issue that could make the resulting sender invalid.
