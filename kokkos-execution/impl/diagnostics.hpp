@@ -1,6 +1,10 @@
 #ifndef KOKKOS_EXECUTION_IMPL_DIAGNOSTICS_HPP
 #define KOKKOS_EXECUTION_IMPL_DIAGNOSTICS_HPP
 
+#if defined(__cpp_impl_reflection)
+#    include <meta>
+#endif
+
 /**
  * @file
  *
@@ -25,11 +29,16 @@ struct WITH_EXECUTION_SPACE;
 
 //! @name Rebinds the template arguments of @p From onto the template @p To.
 ///@{
+#if defined(__cpp_impl_reflection)
+template <template <typename...> class To, typename From>
+using rebind_t = typename[:std::meta::substitute(^^To, std::meta::template_arguments_of(std::meta::dealias(^^From))):];
+#else
 template <template <typename...> class To, template <typename...> class From, typename... As>
 auto rebind(From<As...>*) -> To<As...>;
 
 template <template <typename...> class To, typename From>
 using rebind_t = decltype(rebind<To>(static_cast<From*>(nullptr)));
+#endif
 ///@}
 
 //! @name Diagnosis of @c T if it provides @c diagnose. @note It is considered @c stdexec::__msuccess otherwise.

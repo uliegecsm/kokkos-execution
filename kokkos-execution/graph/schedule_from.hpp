@@ -96,7 +96,7 @@ struct ScheduleFromOpState
 //! Specialization for @ref Kokkos::Execution::GraphImpl::ScheduleFromOpState. @todo To be removed and done properly.
 template <stdexec::operation_state OpState, Kokkos::ExecutionSpace Exec>
 requires(
-    stdexec::__is_instance_of<OpState, Kokkos::Execution::GraphImpl::ScheduleFromOpState>
+    Impl::is_instance_of<OpState, Kokkos::Execution::GraphImpl::ScheduleFromOpState>
     && std::same_as<typename OpState::execution_space, Exec>)
 struct GraphOperationStateFor<OpState, Exec> : public std::true_type { };
 

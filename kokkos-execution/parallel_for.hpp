@@ -25,7 +25,7 @@ concept parallel_for_data = requires {
     typename Data::properties_t;
 
     requires execution_policy_or_iteration_space<typename Data::policy_or_iter_space_t>;
-    requires stdexec::__is_instance_of<typename Data::properties_t, properties>;
+    requires Impl::is_instance_of<typename Data::properties_t, properties>;
     requires requires(const Data& data) {
         { data.functor } -> std::same_as<const typename Data::functor_t&>;
         { data.policy_or_iter_space } -> std::same_as<const typename Data::policy_or_iter_space_t&>;

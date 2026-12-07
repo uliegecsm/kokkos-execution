@@ -1,6 +1,7 @@
 #include "gtest/gtest.h"
 
 #include "kokkos-execution/impl/diagnostics.hpp"
+#include "kokkos-execution/impl/properties.hpp"
 
 /**
  * @addtogroup unittests
@@ -142,13 +143,45 @@ consteval bool test_mandate_or_explain() {
 
 static_assert(test_mandate_or_explain());
 
+template <typename... A>
+using properties_alias_t = Kokkos::Execution::Impl::properties<A...>;
+
 //! @test Check that @ref Kokkos::Execution::Impl::rebind_t works as expected.
 consteval bool test_rebind_t() {
+    static_assert(std::same_as<
+                  Kokkos::Execution::Impl::rebind_t<
+                      Kokkos::Execution::Impl::properties,
+                      Kokkos::Execution::Impl::properties<int, double>
+                  >,
+                  Kokkos::Execution::Impl::properties<int, double>
+    >);
+
     using error_t = stdexec::__mexception<char>;
     using children_t = stdexec::__mlist<stdexec::__msuccess, error_t>;
     using rebind_t = Kokkos::Execution::Impl::rebind_t<Kokkos::Execution::Impl::WITH_CHILDREN_ERRORS, children_t>;
 
     static_assert(std::same_as<rebind_t, Kokkos::Execution::Impl::WITH_CHILDREN_ERRORS<stdexec::__msuccess, error_t>>);
+
+    //! It rebinds all template arguments, including the defaulted ones.
+    static_assert(std::same_as<
+                  Kokkos::Execution::Impl::rebind_t<Kokkos::Execution::Impl::properties, std::vector<int>>,
+                  Kokkos::Execution::Impl::properties<int, std::allocator<int>>
+    >);
+    static_assert(
+        std::same_as<
+            Kokkos::Execution::Impl::rebind_t<Kokkos::Execution::Impl::properties, std::vector<int, std::allocator<int>>>,
+            Kokkos::Execution::Impl::properties<int, std::allocator<int>>
+        >);
+    static_assert(std::same_as<
+                  Kokkos::Execution::Impl::rebind_t<Kokkos::Execution::Impl::properties, std::string>,
+                  Kokkos::Execution::Impl::properties<char, std::char_traits<char>, std::allocator<char>>
+    >);
+
+    //! It also works when the input is an alias.
+    static_assert(std::is_same_v<
+                  Kokkos::Execution::Impl::rebind_t<properties_alias_t, Kokkos::Execution::Impl::properties<int>>,
+                  Kokkos::Execution::Impl::properties<int>
+    >);
 
     return true;
 }

@@ -3,12 +3,14 @@
 
 #include "kokkos-execution/stdexec.hpp"
 
+#include "kokkos-execution/impl/type_traits.hpp"
+
 #include "kokkos-utils/callbacks/RecorderListener.hpp"
 
 namespace Tests::Utils {
 
 template <
-    stdexec::__is_instance_of<Kokkos::utils::callbacks::RecorderListener> RecorderListenerType,
+    Kokkos::Execution::Impl::is_instance_of<Kokkos::utils::callbacks::RecorderListener> RecorderListenerType,
     stdexec::sender Sndr
 >
 auto record_sync_wait(Sndr&& sndr) {
