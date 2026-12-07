@@ -272,7 +272,7 @@ consteval bool test_sndr_nothrow_transformable() {
 
     static_assert(std::same_as<
                   sndr_then_t,
-                  stdexec::then_t::__sender<
+                  stdexec::__then_sender<
                       Tests::Utils::Functors::NoOp<false, false, false>,
                       typename ThenTest::schedule_sender_t
                   >

@@ -95,15 +95,12 @@ TEST_F(ContinuesOnTest, queryable_get_exec) {
 
     static_assert(std::same_as<
                   decltype(schs_A_then_con_B_then),
-                  stdexec::then_t::__sender<
+                  stdexec::__then_sender<
                       Tests::Utils::Functors::Labeled<'B'>,
-                      stdexec::__facade::__sender<
-                          stdexec::continues_on_t,
+                      stdexec::__continues_on_sender<
                           scheduler_t,
-                          stdexec::__facade::__sender<
-                              stdexec::schedule_from_t,
-                              stdexec::__,
-                              stdexec::then_t::__sender<Tests::Utils::Functors::Labeled<'A'>, schedule_sender_t>
+                          stdexec::__schedule_from_sender<
+                              stdexec::__then_sender<Tests::Utils::Functors::Labeled<'A'>, schedule_sender_t>
                           >
                       >
                   >
@@ -425,10 +422,9 @@ consteval bool test_sndr_nothrow_transformable() {
 
     static_assert(std::same_as<
                   continues_on_sndr_t,
-                  stdexec::__facade::__sender<
-                      stdexec::continues_on_t,
+                  stdexec::__continues_on_sender<
                       typename ContinuesOnTest::scheduler_t,
-                      stdexec::__facade::__sender<stdexec::schedule_from_t, stdexec::__, stdexec::just_t::__sender<>>
+                      stdexec::__schedule_from_sender<stdexec::__just_sender<>>
                   >
     >);
 
@@ -444,11 +440,7 @@ consteval bool test_sndr_nothrow_transformable() {
 
     static_assert(std::same_as<
                   schedule_from_sndr_t,
-                  stdexec::__facade::__sender<
-                      stdexec::schedule_from_t,
-                      stdexec::__,
-                      typename ContinuesOnTest::schedule_sender_t
-                  >
+                  stdexec::__schedule_from_sender<typename ContinuesOnTest::schedule_sender_t>
     >);
 
     static_assert(stdexec::__detail::__has_nothrow_transform_sender<

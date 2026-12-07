@@ -426,11 +426,10 @@ TEST_F(TEST_CATEGORY(ParallelReduceTest), starts_on_parallel_region) {
         stdexec::get_completion_signatures<starts_on_t>()
         == stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr)>{});
 
-    using expt_starts_on_t = stdexec::__facade::__sender<
-        stdexec::starts_on_t,
+    using expt_starts_on_t = stdexec::__starts_on_sender<
         typename TEST_CATEGORY(ParallelReduceTest)::scheduler_t,
         Kokkos::Execution::Impl::ParallelReduceSender<
-            stdexec::just_t::__sender<>,
+            stdexec::__just_sender<>,
             Kokkos::Execution::Impl::ParallelReduceData<
                 functor_t,
                 Kokkos::RangePolicy<TEST_EXECUTION_SPACE>,

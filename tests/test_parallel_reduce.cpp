@@ -278,7 +278,7 @@ consteval bool test_parallel_reduce_many_properties() {
     static_assert(std::same_as<
                   decltype(clsr_props),
                   const Kokkos::Execution::Impl::ParallelReduceSender<
-                      stdexec::just_t::__sender<>,
+                      stdexec::__just_sender<>,
                       Kokkos::Execution::Impl::ParallelReduceData<
                           functor_t,
                           Kokkos::dims<1, int>,

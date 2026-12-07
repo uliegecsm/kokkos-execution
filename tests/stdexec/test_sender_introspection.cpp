@@ -26,7 +26,7 @@ namespace Tests {
 using NoOp = Tests::Utils::Functors::NoOp<false, false, false>;
 
 template <typename Child>
-using then_sndr_t = stdexec::then_t::__sender<NoOp, Child>;
+using then_sndr_t = stdexec::__then_sender<NoOp, Child>;
 
 /**
  * @test Check how the cv- and reference qualifiers of a sender affect the child type given by @c stdexec::__child_of.

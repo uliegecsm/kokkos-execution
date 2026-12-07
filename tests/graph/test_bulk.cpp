@@ -93,7 +93,7 @@ consteval bool test_sndr_nothrow_transformable() {
 
     static_assert(std::same_as<
                   sndr_bulk_t,
-                  stdexec::__facade::__sender<
+                  stdexec::__bulk::__bulk_sender<
                       stdexec::bulk_t,
                       stdexec::__data_of<sndr_bulk_t>,
                       typename BulkTest::schedule_sender_t
@@ -193,9 +193,9 @@ TEST_F(BulkTest, bulk_schedule) {
             stdexec::transform_sender_result_t<sndr_t, stdexec::env<>>,
             Kokkos::Execution::GraphImpl::ParallelForSender<
                 stdexec::bulk_t,
-                stdexec::then_t::__sender<
+                stdexec::__then_sender<
                     load_check_add_t,
-                    stdexec::__facade::__sender<stdexec::bulk_t, bulk_data_t, typename BulkTest::schedule_sender_t>
+                    stdexec::__bulk::__bulk_sender<stdexec::bulk_t, bulk_data_t, typename BulkTest::schedule_sender_t>
                 >,
                 Kokkos::Execution::GraphImpl::node_props_t<TEST_EXECUTION_SPACE, std::string>,
                 sum_indices_t,
