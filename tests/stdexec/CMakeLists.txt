@@ -4,6 +4,7 @@ add_one_basic_test(NAME completion_behavior ADDITIONAL_LINK_LIBRARIES Kokkos::Ex
 add_one_basic_test(NAME completion_signatures ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME continues_on ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME env ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
+add_one_basic_test(NAME facade ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME get_start_scheduler ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME inline_scheduler ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME lifetime ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
