@@ -8,6 +8,7 @@ PRAGMA_DIAGNOSTIC_POP
 
 #include "kokkos-execution/execution_space.hpp"
 
+#include "tests/utils/env.hpp"
 #include "tests/utils/execution_space_context.hpp"
 #include "tests/utils/functors/increment.hpp"
 #include "tests/utils/functors/throws_when_copied.hpp"
@@ -55,15 +56,13 @@ consteval bool test_add_error_empty_env() {
 
 static_assert(test_add_error_empty_env());
 
-using env_with_stop_token_t = stdexec::prop<stdexec::get_stop_token_t, stdexec::inplace_stop_token>;
-
-//! @test Check return type of @ref Kokkos::Execution::Impl::completion_signatures_add without added completion signature and @ref env_with_stop_token_t.
+//! @test Check return type of @ref Kokkos::Execution::Impl::completion_signatures_add without added completion signature and @ref Tests::Utils::env_with_stop_token_t.
 consteval bool test_add_nothing_stop_env() {
     static_assert(
         Kokkos::Execution::Impl::completion_signatures_add<
             sndr_t,
             stdexec::completion_signatures<>,
-            env_with_stop_token_t
+            Tests::Utils::env_with_stop_token_t
         >()
         == stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_stopped_t()>{});
 
@@ -72,13 +71,13 @@ consteval bool test_add_nothing_stop_env() {
 
 static_assert(test_add_nothing_stop_env());
 
-//! @test Check return type of @ref Kokkos::Execution::Impl::completion_signatures_add with an added error completion signature and @ref env_with_stop_token_t.
+//! @test Check return type of @ref Kokkos::Execution::Impl::completion_signatures_add with an added error completion signature and @ref Tests::Utils::env_with_stop_token_t.
 consteval bool test_add_error_stop_env() {
     static_assert(
         Kokkos::Execution::Impl::completion_signatures_add<
             sndr_t,
             stdexec::completion_signatures<stdexec::set_error_t(float)>,
-            env_with_stop_token_t
+            Tests::Utils::env_with_stop_token_t
         >()
         == stdexec::completion_signatures<
             stdexec::set_value_t(),
@@ -112,7 +111,10 @@ TEST_F(CompletionSignaturesTest, parallel_for) {
 
     //! The stopped channel of the @c experimental::execution::single_thread_context is properly propagated.
     static_assert(
-        stdexec::get_completion_signatures<decltype(stc_then_continues_on_esc_sndr), env_with_stop_token_t>()
+        stdexec::get_completion_signatures<
+            decltype(stc_then_continues_on_esc_sndr),
+            Tests::Utils::env_with_stop_token_t
+        >()
         == stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_stopped_t()>{});
 
     auto stc_then_continues_on_esc_then_sndr =
@@ -121,7 +123,10 @@ TEST_F(CompletionSignaturesTest, parallel_for) {
 
     //! The stopped channel is propagated, and the error channel is added.
     static_assert(
-        stdexec::get_completion_signatures<decltype(stc_then_continues_on_esc_then_sndr), env_with_stop_token_t>()
+        stdexec::get_completion_signatures<
+            decltype(stc_then_continues_on_esc_then_sndr),
+            Tests::Utils::env_with_stop_token_t
+        >()
         == stdexec::completion_signatures<
             stdexec::set_value_t(),
             stdexec::set_error_t(std::exception_ptr),
@@ -134,7 +139,10 @@ TEST_F(CompletionSignaturesTest, parallel_for) {
 
     //! The error channel was already added, it is added only once.
     static_assert(
-        stdexec::get_completion_signatures<decltype(stc_then_continues_on_esc_then_then_sndr), env_with_stop_token_t>()
+        stdexec::get_completion_signatures<
+            decltype(stc_then_continues_on_esc_then_then_sndr),
+            Tests::Utils::env_with_stop_token_t
+        >()
         == stdexec::completion_signatures<
             stdexec::set_value_t(),
             stdexec::set_error_t(std::exception_ptr),

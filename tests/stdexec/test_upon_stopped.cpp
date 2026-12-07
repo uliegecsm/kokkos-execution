@@ -9,6 +9,8 @@ PRAGMA_DIAGNOSTIC_POP
 
 #include "kokkos-execution/stdexec.hpp"
 
+#include "tests/utils/env.hpp"
+
 /**
  * @addtogroup unittests
  *
@@ -22,14 +24,11 @@ PRAGMA_DIAGNOSTIC_POP
 
 namespace Tests {
 
-//! An environment queryable for @c stdexec::get_stop_token_t.
-using env_with_stop_token_t = stdexec::env<stdexec::prop<stdexec::get_stop_token_t, stdexec::inplace_stop_token>>;
-
 //! @test @c stdexec::set_stopped_t() is advertised only if the environment has a stoppable token.
 template <typename Sndr>
 consteval bool test_stopped_advertised_iff_stop_token() {
     static_assert(!stdexec::sends_stopped<Sndr, stdexec::env<>>);
-    static_assert(stdexec::sends_stopped<Sndr, env_with_stop_token_t>);
+    static_assert(stdexec::sends_stopped<Sndr, Tests::Utils::env_with_stop_token_t>);
 
     return true;
 }
@@ -65,7 +64,11 @@ void test_stop_before_start(SchdSndr&& schd_sndr) {
         == stdexec::completion_signatures<stdexec::set_value_t(int)>{});
 
     //! @c stdexec::upon_stopped absorbs the @c stdexec::set_stopped_t channel.
-    static_assert(STDEXEC::__never_sends<stdexec::set_stopped_t, decltype(sndr_upon_stopped), env_with_stop_token_t>);
+    static_assert(STDEXEC::__never_sends<
+                  stdexec::set_stopped_t,
+                  decltype(sndr_upon_stopped),
+                  Tests::Utils::env_with_stop_token_t
+    >);
 
     auto sndr = std::move(sndr_upon_stopped)
               | stdexec::write_env(stdexec::prop{stdexec::get_stop_token, iss.get_token()});

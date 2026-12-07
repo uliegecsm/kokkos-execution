@@ -88,7 +88,10 @@ TEST_F(ContinuesOnTest, queryable_get_exec) {
                            | stdexec::continues_on(sch_B);
 
     //! The default implementation of @c continues_on has set the completion scheduler to @c sch_B.
-    ASSERT_EQ(stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(schs_A_then_con_B)), sch_B);
+    static_assert(stdexec::dependent_sender<decltype(schs_A_then_con_B)>);
+    ASSERT_EQ(
+        stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(schs_A_then_con_B), stdexec::env<>{}),
+        sch_B);
 
     auto schs_A_then_con_B_then = std::move(schs_A_then_con_B) // NOLINT(performance-move-const-arg)
                                 | THEN_LABELED('B');
@@ -110,8 +113,10 @@ TEST_F(ContinuesOnTest, queryable_get_exec) {
     const auto sch_h = esc_h.get_scheduler();
     auto schs_A_then_con_B_then_con_h_then = std::move(schs_A_then_con_B_then) // NOLINT(performance-move-const-arg)
                                            | stdexec::continues_on(sch_h) | THEN_LABELED('h');
+    static_assert(stdexec::dependent_sender<decltype(schs_A_then_con_B_then_con_h_then)>);
     ASSERT_EQ(
-        stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(schs_A_then_con_B_then_con_h_then)),
+        stdexec::get_completion_scheduler<stdexec::set_value_t>(
+            stdexec::get_env(schs_A_then_con_B_then_con_h_then), stdexec::env<>{}),
         sch_h);
 
     const auto op_state = stdexec::connect(

@@ -33,20 +33,21 @@ consteval bool check_continues_on() {
         stdexec::__diagnose_sender_concept_failure<sndr_t, stdexec::env<>>();
     }
 
-    //! Check the completing domain.
-    static_assert(std::same_as<
-                  stdexec::__detail::__completing_domain_t<stdexec::set_value_t, sndr_t>,
-                  std::invoke_result_t<stdexec::get_completion_domain_t<stdexec::set_value_t>, Schd>
-    >);
-
-    //! It must advertise a valid completion scheduler.
-    if constexpr (
-        stdexec::__minvocable_q<Kokkos::Execution::Impl::completion_scheduler_of_t, stdexec::set_value_t, sndr_t>) {
+    //! It must advertise valid completion domain and scheduler for @c stdexec::set_value_t.
+    if constexpr (stdexec::__minvocable_q<stdexec::__completion_domain_of_t, stdexec::set_value_t, sndr_t>) {
+        static_assert(std::same_as<
+                      stdexec::__detail::__completing_domain_t<stdexec::set_value_t, sndr_t>,
+                      std::invoke_result_t<stdexec::get_completion_domain_t<stdexec::set_value_t>, Schd>
+        >);
         static_assert(
             std::same_as<Kokkos::Execution::Impl::completion_scheduler_of_t<stdexec::set_value_t, sndr_t>, Schd>);
         //! Handle the case of dependent senders.
     } else {
         static_assert(stdexec::dependent_sender<sndr_t>);
+        static_assert(std::same_as<
+                      stdexec::__detail::__completing_domain_t<stdexec::set_value_t, sndr_t, stdexec::env<>>,
+                      std::invoke_result_t<stdexec::get_completion_domain_t<stdexec::set_value_t>, Schd>
+        >);
         static_assert(std::same_as<
                       Kokkos::Execution::Impl::completion_scheduler_of_t<stdexec::set_value_t, sndr_t, stdexec::env<>>,
                       Schd

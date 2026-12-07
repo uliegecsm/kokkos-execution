@@ -39,6 +39,10 @@ namespace Kokkos::Execution::GraphImpl {
  *
  * It creates the graph, and passes it to its branches through
  * the receiver environment.
+ *
+ * @todo Handle the stop signal. Don't submit the graph when a stop signal is received. In the case the graph is not submitted
+ *       as one, avoid that the downstream receiver may be called multiple times. Take into account the stop signal in the
+ *       completion signatures.
  */
 template <Kokkos::ExecutionSpace Exec, stdexec::receiver Rcvr, stdexec::sender... Sndrs>
 struct WhenAllOpState

@@ -51,7 +51,12 @@ struct ContinuesOnOpStateBase {
     KOKKOS_EXECUTION_GET_ENV(Rcvr, this->rcvr)
 };
 
-//! Operation state for @c stdexec::continues_on.
+/**
+ * @brief Operation state for @c stdexec::continues_on.
+ *
+ * @todo Handle the stop signal. Don't hop when a stop signal is received. Take into account the stop signal in the
+ *       completion signatures.
+ */
 template <stdexec::scheduler Schd, stdexec::sender Sndr, stdexec::receiver Rcvr>
 struct ContinuesOnOpState
     : public Impl::Immovable

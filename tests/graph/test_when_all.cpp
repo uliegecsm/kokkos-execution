@@ -221,9 +221,13 @@ TEST_F(TEST_CATEGORY(WhenAllTest), two_branches_with_schedule_senders_only) {
 
     auto sndr = stdexec::when_all(stdexec::schedule(gctx.get_scheduler()), stdexec::schedule(gctx.get_scheduler()));
 
-    static_assert(std::same_as<stdexec::tag_of_t<decltype(sndr)>, stdexec::when_all_t>);
+    using sndr_t = decltype(sndr);
+
+    static_assert(stdexec::dependent_sender<sndr_t>);
+
+    static_assert(std::same_as<stdexec::tag_of_t<sndr_t>, stdexec::when_all_t>);
     static_assert(std::same_as<
-                  stdexec::__completion_domain_of_t<stdexec::set_value_t, decltype(sndr)>,
+                  stdexec::__completion_domain_of_t<stdexec::set_value_t, sndr_t, stdexec::env<>>,
                   Kokkos::Execution::GraphImpl::Domain
     >);
 
@@ -289,15 +293,20 @@ TEST_F(TEST_CATEGORY(WhenAllTest), single_branch) {
 
     auto sndr = stdexec::when_all(stdexec::schedule(gctx.get_scheduler()) | THEN_INCREMENT(data));
 
-    static_assert(std::same_as<
-                  decltype(stdexec::get_completion_domain<stdexec::set_value_t>(stdexec::get_env(sndr))),
-                  Kokkos::Execution::GraphImpl::Domain
-    >);
+    using sndr_t = decltype(sndr);
 
-    static_assert(std::same_as<stdexec::tag_of_t<decltype(sndr)>, stdexec::then_t>);
+    static_assert(stdexec::dependent_sender<sndr_t>);
+
+    static_assert(
+        std::same_as<
+            decltype(stdexec::get_completion_domain<stdexec::set_value_t>(stdexec::get_env(sndr), stdexec::env<>{})),
+            Kokkos::Execution::GraphImpl::Domain
+        >);
+
+    static_assert(std::same_as<stdexec::tag_of_t<sndr_t>, stdexec::then_t>);
 
     //! It has a completion scheduler.
-    static_assert(Kokkos::Execution::GraphImpl::graph_completing_sender<decltype(sndr)>);
+    static_assert(Kokkos::Execution::GraphImpl::graph_completing_sender<sndr_t, stdexec::env<>>);
 
     ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
 

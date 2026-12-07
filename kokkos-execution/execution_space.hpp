@@ -21,6 +21,7 @@ import kokkos.core;
 #include "kokkos-execution/execution_space/sync_wait.hpp"
 #include "kokkos-execution/execution_space/then.hpp"
 #include "kokkos-execution/execution_space/when_all.hpp"
+#include "kokkos-execution/impl/schedulers.hpp"
 #include "kokkos-execution/impl/state.hpp"
 
 namespace Kokkos::Execution {
@@ -41,21 +42,16 @@ struct Scheduler {
     using execution_space = Exec;
 
     template <stdexec::receiver Rcvr>
-    struct OpState {
+    struct OpState
+        : public Impl::Immovable
+        , public Impl::ScheduleOpStateBase<Rcvr> {
         using operation_state_concept = stdexec::operation_state_tag;
-
-        Rcvr rcvr;
-
-        //! @todo Check signature. And check whether we should move the receiver.
-        void start() & noexcept {
-            stdexec::set_value(std::move(rcvr));
-        }
     };
 
     struct Sender {
         using sender_concept = stdexec::sender_tag;
 
-        using completion_signatures = stdexec::completion_signatures<stdexec::set_value_t()>;
+        KOKKOS_EXECUTION_IMPL_SCHEDULE_SENDER_GET_COMPLETION_SIGNATURES
 
         //! See https://github.com/NVIDIA/stdexec/blob/5076be2b35de2e78330201b888d82c81b8cb428b/include/nvexec/stream_context.cuh#L110.
         struct Attributes {
@@ -76,17 +72,12 @@ struct Scheduler {
             Impl::State<Exec>* state;
         };
 
-        template <stdexec::receiver_of<completion_signatures> Rcvr>
+        template <typename Self, typename Rcvr>
+        requires stdexec::receiver_of<Rcvr, stdexec::completion_signatures_of_t<Self, stdexec::env_of_t<Rcvr>>>
         [[nodiscard]]
-        OpState<Rcvr> connect(Rcvr rcvr) && noexcept(std::is_nothrow_move_constructible_v<Rcvr>) {
-            return {std::move(rcvr)};
-        }
-
-        template <stdexec::receiver_of<completion_signatures> Rcvr>
-        [[nodiscard]]
-        OpState<Rcvr> connect(Rcvr rcvr) const & noexcept(std::is_nothrow_move_constructible_v<Rcvr>) {
-            return {std::move(rcvr)};
-        }
+        auto STDEXEC_EXPLICIT_THIS_BEGIN(
+            connect)(this Self&&, Rcvr rcvr) KOKKOS_EXECUTION_RETURNS_BRACED(OpState<Rcvr>, {}, {std::move(rcvr)})
+        STDEXEC_EXPLICIT_THIS_END(connect)
 
         [[nodiscard]]
         constexpr auto get_env() const noexcept -> const Attributes& {

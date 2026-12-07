@@ -12,9 +12,8 @@ consteval bool check_continues_on_after_just_stopped() {
     using sndr_t =
         decltype(stdexec::just_stopped() | stdexec::continues_on(std::declval<SchedulerType>()) | Tag{}(std::declval<Args>()...));
 
-    static_assert(!stdexec::dependent_sender<sndr_t>);
-    static_assert(
-        stdexec::get_completion_signatures<sndr_t>() == stdexec::completion_signatures<stdexec::set_stopped_t()>{});
+    static_assert(stdexec::dependent_sender<sndr_t>);
+
     static_assert(
         stdexec::get_completion_signatures<sndr_t, stdexec::env<>>()
         == stdexec::completion_signatures<stdexec::set_stopped_t()>{});
