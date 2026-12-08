@@ -408,7 +408,7 @@ struct TransformSenderFor<stdexec::when_all_t> {
             stdexec::_WHY_(BECAUSE_THE_EXECUTION_SPACE_TYPE_IS_NOT_HOMOGENEOUS),
             stdexec::_WHERE_(stdexec::_IN_ALGORITHM_, stdexec::when_all_t),
             WITH_SENDER_AT_INDEX<index, invalid_sndr_t>,
-            stdexec::_WITH_SENDERS_<Sndrs...>,
+            stdexec::_WITH_SENDERS_(Sndrs...),
             stdexec::_WITH_ENVIRONMENT_(Env)
         >{};
     }

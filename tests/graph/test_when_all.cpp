@@ -179,10 +179,9 @@ consteval bool test_sndr_cannot_mix_execution_space_type() {
                         1,
                         typename Kokkos::Execution::GraphImpl::Scheduler<ExecB>::Sender
                     >,
-                    stdexec::_WITH_SENDERS_<
+                    stdexec::_WITH_SENDERS_(
                         typename Kokkos::Execution::GraphImpl::Scheduler<ExecA>::Sender,
-                        typename Kokkos::Execution::GraphImpl::Scheduler<ExecB>::Sender
-                    >,
+                        typename Kokkos::Execution::GraphImpl::Scheduler<ExecB>::Sender),
                     stdexec::_WITH_ENVIRONMENT_(Tests::Utils::SinkReceiver)
                 >
             >);
