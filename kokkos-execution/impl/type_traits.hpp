@@ -1,6 +1,9 @@
 #ifndef KOKKOS_EXECUTION_IMPL_TYPE_TRAITS_HPP
 #define KOKKOS_EXECUTION_IMPL_TYPE_TRAITS_HPP
 
+#if defined(__cpp_impl_reflection)
+#    include <meta>
+#endif
 #include <type_traits>
 #include <utility>
 
@@ -29,6 +32,14 @@ namespace Kokkos::Execution::Impl {
 template <template <typename> typename Predicate, typename... Ts>
 inline constexpr std::size_t find_first_index_v =
     sizeof...(Ts) - stdexec::__mcall<stdexec::__mfind_if<stdexec::__q1<Predicate>, stdexec::__msize>, Ts...>::value;
+
+#if defined(__cpp_impl_reflection)
+template <typename T, template <typename...> typename Templ>
+concept is_instance_of = std::meta::has_template_arguments(^^T) && std::meta::template_of(^^T) == ^^Templ;
+#else
+template <typename T, template <typename...> typename Templ>
+concept is_instance_of = stdexec::__is_instance_of<T, Templ>;
+#endif
 
 } // namespace Kokkos::Execution::Impl
 

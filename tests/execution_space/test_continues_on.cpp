@@ -142,7 +142,7 @@ TEST_F(ContinuesOnTest, queryable_get_exec) {
 
     //! Our customization of @c continues_on forwards the environment.
     const auto& con_h_then_op_state = then_op_state.inner_op_state;
-    static_assert(stdexec::__is_instance_of<
+    static_assert(Kokkos::Execution::Impl::is_instance_of<
                   std::remove_cvref_t<decltype(con_h_then_op_state)>,
                   Kokkos::Execution::ExecutionSpaceImpl::ContinuesOnOpState
     >);
@@ -162,7 +162,7 @@ TEST_F(ContinuesOnTest, queryable_get_exec) {
         Kokkos::Execution::Impl::get_exec(stdexec::get_env(con_h_then_op_state.inner_op_state.rcvr)).get(), exec_h);
 
     const auto& sfrom_con_h_then_op_state = con_h_then_op_state.inner_op_state;
-    static_assert(stdexec::__is_instance_of<
+    static_assert(Kokkos::Execution::Impl::is_instance_of<
                   std::remove_cvref_t<decltype(sfrom_con_h_then_op_state)>,
                   Kokkos::Execution::ExecutionSpaceImpl::ScheduleFromOpState
     >);
@@ -171,7 +171,7 @@ TEST_F(ContinuesOnTest, queryable_get_exec) {
         !stdexec::__queryable_with<stdexec::env_of_t<sfrom_con_h_then_rcvr_t>, Kokkos::Execution::Impl::get_exec_t>);
 
     const auto& then_sfrom_con_h_then_op_state = sfrom_con_h_then_op_state.inner_op_state;
-    static_assert(stdexec::__is_instance_of<
+    static_assert(Kokkos::Execution::Impl::is_instance_of<
                   std::remove_cvref_t<decltype(then_sfrom_con_h_then_op_state)>,
                   Kokkos::Execution::ExecutionSpaceImpl::OpState
     >);
@@ -182,7 +182,7 @@ TEST_F(ContinuesOnTest, queryable_get_exec) {
     >);
 
     const auto& con_B_then_sfrom_con_h_then_op_state = then_sfrom_con_h_then_op_state.inner_op_state;
-    static_assert(stdexec::__is_instance_of<
+    static_assert(Kokkos::Execution::Impl::is_instance_of<
                   std::remove_cvref_t<decltype(con_B_then_sfrom_con_h_then_op_state)>,
                   Kokkos::Execution::ExecutionSpaceImpl::ContinuesOnOpState
     >);
@@ -213,7 +213,7 @@ TEST_F(ContinuesOnTest, queryable_get_exec) {
         exec_B);
 
     const auto& sfrom_con_B_then_sfrom_con_h_then_op_state = con_B_then_sfrom_con_h_then_op_state.inner_op_state;
-    static_assert(stdexec::__is_instance_of<
+    static_assert(Kokkos::Execution::Impl::is_instance_of<
                   std::remove_cvref_t<decltype(sfrom_con_B_then_sfrom_con_h_then_op_state)>,
                   Kokkos::Execution::ExecutionSpaceImpl::ScheduleFromOpState
     >);
@@ -225,7 +225,7 @@ TEST_F(ContinuesOnTest, queryable_get_exec) {
     >);
 
     const auto& then_sfrom_B_then_sfrom_con_h_then_op_state = sfrom_con_B_then_sfrom_con_h_then_op_state.inner_op_state;
-    static_assert(stdexec::__is_instance_of<
+    static_assert(Kokkos::Execution::Impl::is_instance_of<
                   std::remove_cvref_t<decltype(then_sfrom_B_then_sfrom_con_h_then_op_state)>,
                   Kokkos::Execution::ExecutionSpaceImpl::OpState
     >);

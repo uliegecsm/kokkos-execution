@@ -11,7 +11,7 @@ namespace Kokkos::Execution::ExecutionSpaceImpl {
 template <typename Sndr, typename... Env>
 concept execution_space_completing_sender =
     stdexec::sender<Sndr>
-    && stdexec::__is_instance_of<
+    && Impl::is_instance_of<
         std::invoke_result_t<stdexec::get_completion_scheduler_t<stdexec::set_value_t>, stdexec::env_of_t<Sndr>, Env...>,
         Scheduler
     >;

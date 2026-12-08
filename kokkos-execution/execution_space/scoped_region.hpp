@@ -33,7 +33,7 @@ enum class Kind : std::uint8_t {
     POP
 };
 
-template <Kind kind, stdexec::__is_instance_of<Scheduler> Schd, stdexec::receiver Rcvr>
+template <Kind kind, Impl::is_instance_of<Scheduler> Schd, stdexec::receiver Rcvr>
 struct RegionReceiver {
     using receiver_concept = stdexec::receiver_tag;
 

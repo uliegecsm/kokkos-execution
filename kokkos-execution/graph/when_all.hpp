@@ -305,7 +305,7 @@ struct WhenAllOpState
 //! Specialization for @ref Kokkos::Execution::GraphImpl::WhenAllOpState. @todo To be removed and done properly.
 template <stdexec::operation_state OpState, Kokkos::ExecutionSpace Exec>
 requires(
-    stdexec::__is_instance_of<OpState, Kokkos::Execution::GraphImpl::WhenAllOpState>
+    Impl::is_instance_of<OpState, Kokkos::Execution::GraphImpl::WhenAllOpState>
     && std::same_as<typename OpState::execution_space, Exec>)
 struct GraphOperationStateFor<OpState, Exec> : public std::true_type { };
 
@@ -313,7 +313,7 @@ struct GraphOperationStateFor<OpState, Exec> : public std::true_type { };
 template <stdexec::operation_state OpState, Kokkos::ExecutionSpace Exec>
 requires(
     graph_operation_state_for<OpState, Exec>
-    && stdexec::__is_instance_of<OpState, Kokkos::Execution::GraphImpl::WhenAllOpState>)
+    && Impl::is_instance_of<OpState, Kokkos::Execution::GraphImpl::WhenAllOpState>)
 struct RemainsOnGraphFor<OpState, Exec> {
     template <stdexec::operation_state ChildOpState>
     using RemainsOnGraphForChild = RemainsOnGraphFor<ChildOpState, Exec>;

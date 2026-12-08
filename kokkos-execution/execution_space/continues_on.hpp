@@ -145,7 +145,7 @@ struct ContinuesOnSender {
 
 template <>
 struct TransformSenderFor<stdexec::continues_on_t> {
-    template <typename Env, stdexec::__is_instance_of<Scheduler> Schd, stdexec::sender Sndr>
+    template <typename Env, Impl::is_instance_of<Scheduler> Schd, stdexec::sender Sndr>
     auto
         operator()(const Env&, stdexec::continues_on_t, Schd&& schd, Sndr&& sndr) const KOKKOS_EXECUTION_RETURNS_BRACED(
             (ContinuesOnSender<Schd, Sndr>),

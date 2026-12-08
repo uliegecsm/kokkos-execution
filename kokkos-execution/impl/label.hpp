@@ -14,6 +14,7 @@ import kokkos.core;
 
 #include "kokkos-execution/impl/fixed_string.hpp"
 #include "kokkos-execution/impl/properties.hpp"
+#include "kokkos-execution/impl/type_traits.hpp"
 
 /**
  * @file
@@ -37,7 +38,7 @@ struct Label;
 
 //! Constrain the accepted label types.
 template <typename T>
-concept label = std::convertible_to<T, std::string> || stdexec::__is_instance_of<T, Label>;
+concept label = std::convertible_to<T, std::string> || Impl::is_instance_of<T, Label>;
 
 //! Label property.
 template <typename T>

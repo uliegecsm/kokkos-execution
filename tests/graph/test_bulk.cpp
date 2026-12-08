@@ -145,7 +145,7 @@ consteval bool test_bulk_op_state_traits() {
         decltype(std::declval<typename BulkTest::schedule_sender_t>() | stdexec::bulk(stdexec::par, 42, functor_t{}) | stdexec::bulk(stdexec::par, 42, functor_t{}));
     using connect_result_t = stdexec::connect_result_t<sndr_t, Tests::Utils::SinkReceiver>;
 
-    static_assert(stdexec::__is_instance_of<connect_result_t, Kokkos::Execution::GraphImpl::OpState>);
+    static_assert(Kokkos::Execution::Impl::is_instance_of<connect_result_t, Kokkos::Execution::GraphImpl::OpState>);
 
     using root_t = typename BulkTest::graph_t::root_t;
     using range_policy_t =

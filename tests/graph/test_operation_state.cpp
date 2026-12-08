@@ -146,9 +146,11 @@ TEST_F(TEST_CATEGORY(OpStateTest), remains_on_graph_for_non_dependent_sender) {
     using outer_t = stdexec::connect_result_t<sndr_t, sync_wait_rcvr_t>;
     using inner_t = typename outer_t::inner_op_state_t;
 
-    static_assert(stdexec::__is_instance_of<outer_t, Kokkos::Execution::GraphImpl::OpState>);
-    static_assert(
-        stdexec::__is_instance_of<inner_t, Kokkos::Execution::GraphImpl::Scheduler<TEST_EXECUTION_SPACE>::OpState>);
+    static_assert(Kokkos::Execution::Impl::is_instance_of<outer_t, Kokkos::Execution::GraphImpl::OpState>);
+    static_assert(Kokkos::Execution::Impl::is_instance_of<
+                  inner_t,
+                  Kokkos::Execution::GraphImpl::Scheduler<TEST_EXECUTION_SPACE>::OpState
+    >);
 
     static_assert(Kokkos::Execution::GraphImpl::RemainsOnGraphFor<outer_t, TEST_EXECUTION_SPACE>::value);
     static_assert(Kokkos::Execution::GraphImpl::RemainsOnGraphFor<inner_t, TEST_EXECUTION_SPACE>::value);

@@ -145,7 +145,7 @@ consteval bool test_then_op_state_traits() {
         decltype(std::declval<typename ThenTest::schedule_sender_t>() | stdexec::then(functor_t{}) | stdexec::then(functor_t{}));
     using connect_result_t = stdexec::connect_result_t<sndr_t, Tests::Utils::SinkReceiver>;
 
-    static_assert(stdexec::__is_instance_of<connect_result_t, Kokkos::Execution::GraphImpl::OpState>);
+    static_assert(Kokkos::Execution::Impl::is_instance_of<connect_result_t, Kokkos::Execution::GraphImpl::OpState>);
 
     using root_t = typename ThenTest::graph_t::root_t;
     using then_A_t = Kokkos::Experimental::GraphNodeRef<

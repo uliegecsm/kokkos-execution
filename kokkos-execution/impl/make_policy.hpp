@@ -13,6 +13,7 @@ import kokkos.core_impl;
 
 #include "kokkos-execution/impl/iteration_space.hpp"
 #include "kokkos-execution/impl/properties.hpp"
+#include "kokkos-execution/impl/type_traits.hpp"
 
 namespace Kokkos::Execution::Impl {
 
@@ -140,7 +141,7 @@ template <typename Tag, Kokkos::ExecutionSpace Exec, typename... Properties>
 inline constexpr make_policy_t<Tag, Exec, Properties...> make_policy{};
 
 template <typename MakePolicy, typename... Args>
-requires stdexec::__is_instance_of<std::remove_cvref_t<MakePolicy>, make_policy_t>
+requires Impl::is_instance_of<std::remove_cvref_t<MakePolicy>, make_policy_t>
 using make_policy_result_t = std::invoke_result_t<const MakePolicy&, Args...>;
 
 } // namespace Kokkos::Execution::Impl
