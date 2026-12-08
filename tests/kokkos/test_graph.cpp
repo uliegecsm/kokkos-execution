@@ -1,3 +1,7 @@
+#if defined(__cpp_impl_reflection)
+#    include <meta>
+#endif
+
 #include "gtest/gtest.h"
 
 #include "Kokkos_Macros.hpp"
@@ -28,6 +32,39 @@ namespace Tests {
 class TEST_CATEGORY(GraphTest)
     : public virtual testing::Test
     , public Kokkos::utils::tests::scoped::ExecutionSpace<TEST_EXECUTION_SPACE> { };
+
+#if defined(__cpp_impl_reflection)
+/**
+ * @test The constructor of @c Kokkos::Experimental::Graph takes its device handle by @c const @c lvalue.
+ *
+ * @note If the test fails, revise how our implementation passes the device handle to the @c Kokkos::Experimental::Graph
+ *       constructor to avoid copies.
+ */
+consteval bool test_graph_constructor_takes_device_handle_by_const_lvalue() {
+    using graph_t = Kokkos::Experimental::Graph<TEST_EXECUTION_SPACE>;
+    using device_handle_t = Kokkos::Impl::DeviceHandle<TEST_EXECUTION_SPACE>;
+
+    for (const auto& member: std::meta::members_of(^^graph_t, std::meta::access_context::current())) {
+        if (!std::meta::is_constructor(member) || std::meta::is_default_constructor(member)
+            || std::meta::is_copy_constructor(member) || std::meta::is_move_constructor(member))
+            continue;
+
+        if (const auto params = std::meta::parameters_of(member); !params.empty()) {
+            const auto first_param_type = std::meta::type_of(params.at(0));
+            if (!std::meta::is_lvalue_reference_type(first_param_type)
+                || !std::meta::is_const_type(std::meta::remove_reference(first_param_type))
+                || std::meta::remove_cvref(first_param_type) != ^^device_handle_t)
+                throw std::meta::display_string_of(first_param_type);
+        } else {
+            throw "Unsupported case.";
+        }
+    }
+
+    return true;
+}
+
+static_assert(test_graph_constructor_takes_device_handle_by_const_lvalue());
+#endif
 
 /**
  * @test Check how many copies and moves are involved during graph lifecycle.
@@ -67,4 +104,5 @@ TEST_F(TEST_CATEGORY(GraphTest), copies_and_moves) {
 
     CHECK_COUNTER_COPIES_AND_MOVES(EXPECT, 0, 2, 0, 1)
 }
+
 } // namespace Tests
