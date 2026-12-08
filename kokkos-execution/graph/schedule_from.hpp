@@ -23,17 +23,21 @@ struct ScheduleFromOpStateBase {
 };
 
 //! Operation state for @c stdexec::schedule_from.
-template <Kokkos::ExecutionSpace Exec, stdexec::sender Sndr, stdexec::receiver Rcvr>
+template <stdexec::sender Sndr, stdexec::receiver Rcvr>
 struct ScheduleFromOpState
     : public Impl::Immovable
     , public ScheduleFromOpStateBase<Rcvr> {
     using operation_state_concept = Impl::SubmittedOperationStateTag;
 
-    using execution_space = Exec;
-
     using base_t = ScheduleFromOpStateBase<Rcvr>;
 
-    using rcvr_t = Impl::Receiver<ScheduleFromOpState, stdexec::env_of_t<Rcvr>>;
+    using exec_env_policy_t = std::conditional_t<
+        graph_completing_sender<Sndr, stdexec::__fwd_env_t<stdexec::env_of_t<Rcvr>>>,
+        ExecutionSpaceImpl::WithoutExecEnvPolicy,
+        ExecutionSpaceImpl::extend_env_with_exec_policy_t<stdexec::env_of_t<Rcvr>>
+    >;
+
+    using rcvr_t = Impl::ScheduleFrom::Receiver<ScheduleFromOpState, stdexec::env_of_t<Rcvr>>;
     using inner_op_state_t = stdexec::connect_result_t<Sndr, rcvr_t>;
 
     using completion_signal_policy_t = Impl::ScheduleFrom::completion_signal_policy_t<inner_op_state_t, Rcvr>;
@@ -97,20 +101,21 @@ struct ScheduleFromOpState
 template <stdexec::operation_state OpState, Kokkos::ExecutionSpace Exec>
 requires(
     Impl::is_instance_of<OpState, Kokkos::Execution::GraphImpl::ScheduleFromOpState>
-    && std::same_as<typename OpState::execution_space, Exec>)
+    && std::same_as<
+        typename std::remove_cvref_t<stdexec::__query_result_t<OpState, Impl::get_exec_t>>::execution_space,
+        Exec
+    >)
 struct GraphOperationStateFor<OpState, Exec> : public std::true_type { };
 
 //! Sender for @c stdexec::schedule_from.
-template <typename Exec, typename Sndr>
+template <typename Sndr>
 struct ScheduleFromSender {
     using sender_concept = stdexec::sender_tag;
-
-    using execution_space = Exec;
 
     KOKKOS_EXECUTION_COMPL_SIGS_KEEP(ScheduleFromSender, Sndr)
 
     template <typename Self, typename Rcvr>
-    using connect_result_t = ScheduleFromOpState<execution_space, stdexec::__copy_cvref_t<Self, Sndr>, Rcvr>;
+    using connect_result_t = ScheduleFromOpState<stdexec::__copy_cvref_t<Self, Sndr>, Rcvr>;
 
     template <typename Self, typename Rcvr>
     static constexpr bool is_nothrow_connectable_v = std::is_nothrow_constructible_v<
@@ -137,13 +142,7 @@ struct TransformSenderFor<stdexec::schedule_from_t> {
     template <typename Env, stdexec::sender Sndr>
     requires stdexec::__sends<stdexec::set_value_t, Sndr, Env>
     auto operator()(const Env&, stdexec::schedule_from_t, stdexec::__ignore, Sndr&& sndr) const
-        noexcept(std::is_nothrow_constructible_v<ScheduleFromSender<Impl::exec_of_t<Sndr, Env>, Sndr>, Sndr&&>) {
-        if constexpr (graph_completing_sender<Sndr, Env>) {
-            return ScheduleFromSender<Impl::exec_of_t<Sndr, Env>, Sndr>{.sndr = std::forward<Sndr>(sndr)};
-        } else {
-            return no_graph_scheduler_in_env<stdexec::schedule_from_t, Sndr, Env>();
-        }
-    }
+        KOKKOS_EXECUTION_RETURNS_BRACED(ScheduleFromSender<Sndr>, .sndr = std::forward<Sndr>(sndr))
 };
 
 } // namespace Kokkos::Execution::GraphImpl

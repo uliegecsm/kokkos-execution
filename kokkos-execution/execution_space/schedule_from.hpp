@@ -17,16 +17,6 @@
 
 namespace Kokkos::Execution::ExecutionSpaceImpl {
 
-template <typename ParentOp, typename Env = stdexec::env_of_t<ParentOp>>
-struct ScheduleFromReceiver : public Impl::Receiver<ParentOp, Env> {
-    using exec_env_policy_t = typename ParentOp::exec_env_policy_t;
-
-    [[nodiscard]]
-    constexpr auto get_env() const noexcept -> extend_env_with_exec_t<exec_env_policy_t, Env> {
-        return extend_env_with_exec<exec_env_policy_t>(stdexec::get_env(*this->parent_op));
-    }
-};
-
 template <stdexec::receiver Rcvr>
 struct ScheduleFromOpStateBase {
     Rcvr rcvr;
@@ -48,7 +38,7 @@ struct ScheduleFromOpState
         extend_env_with_exec_policy_t<stdexec::env_of_t<Rcvr>>
     >;
 
-    using rcvr_t = ScheduleFromReceiver<ScheduleFromOpState, stdexec::env_of_t<Rcvr>>;
+    using rcvr_t = Impl::ScheduleFrom::Receiver<ScheduleFromOpState, stdexec::env_of_t<Rcvr>>;
 
     using inner_op_state_t = stdexec::connect_result_t<Sndr, rcvr_t>;
 
