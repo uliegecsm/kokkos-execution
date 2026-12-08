@@ -123,7 +123,7 @@ consteval bool test_sndr_nothrow_transformable() {
         std::declval<typename TEST_CATEGORY(WhenAllTest)::schedule_sender_t>()
             | stdexec::then(Tests::Utils::Functors::NoOp<false, false, true>{})));
 
-    static_assert(!stdexec::__detail::__has_nothrow_transform_sender<
+    static_assert(Tests::Utils::has_potentially_throwing_transform_sender<
                   Kokkos::Execution::GraphImpl::Domain,
                   stdexec::set_value_t,
                   when_all_maythrow_on_move_sndr_t&&,

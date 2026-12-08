@@ -37,10 +37,12 @@ import kokkos.graph_impl;
 namespace Kokkos::Execution::GraphImpl {
 
 template <typename Clsr>
-concept Closure = requires {
+concept Closure = requires(const Clsr& clsr) {
     typename Clsr::execution_space;
+    requires Kokkos::ExecutionSpace<typename Clsr::execution_space>;
+
+    typename Clsr::device_handle_t;
     requires std::same_as<typename Clsr::device_handle_t, Kokkos::Impl::DeviceHandle<typename Clsr::execution_space>>;
-    typename Clsr::node_props_t;
 };
 
 //! General case of a graph operation state.
@@ -100,7 +102,7 @@ struct State<GraphComposition::Attach, Exec> {
 
     using graph_t = Kokkos::Experimental::Graph<Exec>;
 
-    explicit State(const Kokkos::Impl::DeviceHandle<Exec>&) {
+    explicit State(const Exec&) {
     }
 };
 
@@ -118,8 +120,8 @@ struct State<GraphComposition::Create, Exec> {
     //! @todo The root node is stored to avoid reference counting incurred by https://github.com/kokkos/kokkos/blob/1945b637c3fab027fe90208753e8b2ec236302d4/core/src/Kokkos_Graph.hpp#L100.
     mutable root_t m_root{};
 
-    explicit State(const device_handle_t& device_handle)
-        : graph(Kokkos::Execution::GraphImpl::create_graph(device_handle)) {
+    explicit State(const Exec& exec)
+        : graph(Kokkos::Execution::GraphImpl::create_graph(Kokkos::Experimental::get_device_handle(exec))) {
     }
 
     const device_handle_t& get_device_handle() const {
@@ -215,7 +217,7 @@ struct OpState
         KOKKOS_EXECUTION_NOEXCEPT_INIT(
             (base_t, base_t, {.completion_signal = {std::move(rcvr)}}),
             (inner_op_state, inner_op_state_t, (stdexec::connect(std::forward<Sndr>(sndr), rcvr_t{this}))),
-            (state, state_t, {Kokkos::Impl::get_property<device_handle_t>(Impl::get<0>(clsrs...).node_props)}),
+            (state, state_t, {Impl::get<0>(clsrs...).state->exec}),
             (node, node_t, {add_nodes(this->get_predecessor(), std::move(clsrs)...)})) {
 #if defined(KOKKOS_EXECUTION_ENABLE_DEBUG_LOGGING)
         PLOG_INFO << "Operation state graph composition policy is "
