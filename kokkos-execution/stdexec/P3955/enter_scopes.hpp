@@ -299,7 +299,7 @@ class impl : public ::STDEXEC::__facade::__defaults {
         } else {
             return ::STDEXEC::__throw_compile_time_error<
                 FAILED_TO_FORM_COMPLETION_SIGNATURES,
-                ::STDEXEC::_WITH_SENDER_<Sender>
+                ::STDEXEC::_WITH_SENDER_(Sender)
             >();
         }
     }
