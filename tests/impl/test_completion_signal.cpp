@@ -163,7 +163,7 @@ struct Receiver {
 
     [[nodiscard]]
     constexpr auto get_env() const noexcept {
-        return Kokkos::Execution::ExecutionSpaceImpl::join_env_with_exec(
+        return Kokkos::Execution::Impl::join_env_with_exec(
             stdexec::prop{stdexec::get_delegation_scheduler, loop->get_scheduler()}, state->exec);
     }
 };
