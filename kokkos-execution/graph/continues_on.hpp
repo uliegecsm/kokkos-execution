@@ -5,11 +5,11 @@
 
 #include "kokkos-execution/graph/graph_fwd.hpp"
 
-#include "kokkos-execution/execution_space/env.hpp"
 #include "kokkos-execution/impl/attributes.hpp"
 #include "kokkos-execution/impl/completion_signatures.hpp"
 #include "kokkos-execution/impl/continues_on.hpp"
 #include "kokkos-execution/impl/env.hpp"
+#include "kokkos-execution/impl/join_env_with_exec.hpp"
 #include "kokkos-execution/impl/macros.hpp"
 #include "kokkos-execution/impl/receiver.hpp"
 #include "kokkos-execution/impl/state.hpp"
@@ -24,8 +24,8 @@ struct ContinuesOnReceiver : public Impl::Receiver<ParentOp, Env> {
 
     [[nodiscard]]
     constexpr auto get_env() const noexcept
-        -> ExecutionSpaceImpl::join_env_with_exec_t<exec_env_policy_t, Env, typename ParentOp::execution_space> {
-        return ExecutionSpaceImpl::join_env_with_exec<exec_env_policy_t>(
+        -> Impl::join_env_with_exec_t<exec_env_policy_t, Env, typename ParentOp::execution_space> {
+        return Impl::join_env_with_exec<exec_env_policy_t>(
             stdexec::get_env(*this->parent_op), Impl::get_exec(*this->parent_op).get());
     }
 };
@@ -68,8 +68,8 @@ struct ContinuesOnOpState
 
     using exec_env_policy_t = std::conditional_t<
         std::same_as<stdexec::__completion_domain_of_t<stdexec::set_value_t, Sndr, stdexec::env_of_t<Rcvr>>, Domain>,
-        ExecutionSpaceImpl::WithExecEnvPolicy,
-        ExecutionSpaceImpl::WithoutExecEnvPolicy
+        Impl::WithExecEnvPolicy,
+        Impl::WithoutExecEnvPolicy
     >;
 
     using rcvr_t = ContinuesOnReceiver<ContinuesOnOpState, stdexec::env_of_t<Rcvr>>;

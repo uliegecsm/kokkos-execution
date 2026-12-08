@@ -1,11 +1,11 @@
-#ifndef KOKKOS_EXECUTION_EXECUTION_SPACE_ENV_HPP
-#define KOKKOS_EXECUTION_EXECUTION_SPACE_ENV_HPP
+#ifndef KOKKOS_EXECUTION_IMPL_JOIN_ENV_WITH_EXEC_HPP
+#define KOKKOS_EXECUTION_IMPL_JOIN_ENV_WITH_EXEC_HPP
 
 #include "kokkos-execution/stdexec.hpp"
 
 #include "kokkos-execution/impl/get_exec.hpp"
 
-namespace Kokkos::Execution::ExecutionSpaceImpl {
+namespace Kokkos::Execution::Impl {
 
 struct WithExecEnvPolicy { };
 
@@ -56,6 +56,6 @@ template <typename Env>
 using extend_env_with_exec_policy_t =
     std::conditional_t<stdexec::__queryable_with<Env, Impl::get_exec_t>, WithExecEnvPolicy, WithoutExecEnvPolicy>;
 
-} // namespace Kokkos::Execution::ExecutionSpaceImpl
+} // namespace Kokkos::Execution::Impl
 
-#endif // KOKKOS_EXECUTION_EXECUTION_SPACE_ENV_HPP
+#endif // KOKKOS_EXECUTION_IMPL_JOIN_ENV_WITH_EXEC_HPP
