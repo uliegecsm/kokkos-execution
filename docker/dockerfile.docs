@@ -1,0 +1,10 @@
+ARG BASE_IMAGE=not-given
+
+FROM ${BASE_IMAGE}
+
+# Install the Python packages needed to build the documentation with Sphinx.
+RUN --mount=target=/requirements/requirements.python.docs.txt,type=bind,source=requirements/requirements.python.docs.txt <<EOF
+    set -ex
+
+    python3 -m pip install -r /requirements/requirements.python.docs.txt
+EOF

@@ -30,6 +30,7 @@ jobs:
     outputs:
       build-builder: ${{ steps.build-builder.outputs.build-builder }}
       build-images: ${{ steps.build-images.outputs.build-images }}
+      build-docs: ${{ steps.build-docs.outputs.build-docs }}
     permissions:
       contents: read
       pull-requests: read
@@ -80,6 +81,30 @@ jobs:
           echo "    - any changed: ${ANY_CHANGED}"
           echo "    - force      : ${FORCE}"
           echo "build-images=${BUILD_IMAGES}" >> $GITHUB_OUTPUT
+
+      - id: build-docs-changed-files
+        uses: tj-actions/changed-files@v47
+        with:
+          files: |
+            .github/workflows/build.images.yml
+            docker/dockerfile.docs
+            requirements/requirements.docs.txt
+
+      # The documentation image is built on top of one of the images, and is thus rebuilt whenever they are.
+      - id: build-docs
+        env:
+          ANY_CHANGED: ${{ steps.build-docs-changed-files.outputs.any_changed == 'true' }}
+          BUILD_IMAGES: ${{ steps.build-images.outputs.build-images }}
+        run: |
+          if [ "$ANY_CHANGED" = "true" ] || [ "$BUILD_IMAGES" = "true" ]; then
+              BUILD_DOCS=true
+          else
+              BUILD_DOCS=false
+          fi
+          echo "BUILD_DOCS set to ${BUILD_DOCS} because:"
+          echo "    - any changed : ${ANY_CHANGED}"
+          echo "    - build images: ${BUILD_IMAGES}"
+          echo "build-docs=${BUILD_DOCS}" >> $GITHUB_OUTPUT
 
   build-builder:
     needs: [set-vars, setup-skips]
@@ -285,3 +310,33 @@ jobs:
                 PYTHON_VERSION=${{ matrix.python_version || '3.14' }}
                 CXX_STD=${{ matrix.cxxstd || '23' }}
             labels: "org.opencontainers.image.source=${{ github.repositoryUrl }}"
+
+  build-docs:
+    needs: [set-vars, setup-skips, build-images]
+    if: ${{ ! failure() && ! cancelled() && needs.setup-skips.outputs.build-docs == 'true' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ needs.set-vars.outputs.CI_BUILDER }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ needs.set-vars.outputs.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ github.ref == 'refs/heads/main' }}
+          file: docker/dockerfile.docs
+          tags: ${{ needs.set-vars.outputs.CI_IMAGE }}:gnu-15-OpenMP-Release-docs
+          cache-from: type=registry,ref=${{ needs.set-vars.outputs.CI_IMAGE }}:gnu-15-OpenMP-Release-docs
+          cache-to: type=inline
+          build-args: |
+            BASE_IMAGE=${{ needs.set-vars.outputs.CI_IMAGE }}:gnu-15-OpenMP-Release
+          labels: "org.opencontainers.image.source=${{ github.repositoryUrl }}"
