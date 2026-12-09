@@ -94,10 +94,9 @@ TEST_F(ForkJoinTest, continues_on) {
 
     const context_t esc{exec};
 
-    auto sndr = stdexec::just() | stdexec::continues_on(esc.get_scheduler())
-              | experimental::execution::fork_join(
-                    stdexec::continues_on(esc.get_scheduler()) | THEN_INCREMENT_ATOMIC(Device, data),
-                    stdexec::continues_on(esc.get_scheduler()) | THEN_INCREMENT_ATOMIC(Device, data));
+    auto sndr =
+        stdexec::just() | stdexec::continues_on(esc.get_scheduler())
+        | experimental::execution::fork_join(THEN_INCREMENT_ATOMIC(Device, data), THEN_INCREMENT_ATOMIC(Device, data));
 
     static_assert(stdexec::__sender_for<decltype(sndr), experimental::execution::fork_join_t>);
 
@@ -137,10 +136,15 @@ TEST_F(ForkJoinTest, continues_on_bulk) {
 
     const context_t esc{exec};
 
-    auto sndr = stdexec::just() | stdexec::continues_on(esc.get_scheduler()) | BULK_SUM_INDICES(2, data)
-              | experimental::execution::fork_join(
-                    stdexec::continues_on(esc.get_scheduler()) | THEN_INCREMENT_ATOMIC(Device, data),
-                    stdexec::continues_on(esc.get_scheduler()) | THEN_INCREMENT_ATOMIC(Device, data));
+    auto head = stdexec::just() | stdexec::continues_on(esc.get_scheduler()) | BULK_SUM_INDICES(2, data);
+
+    static_assert(stdexec::dependent_sender<decltype(head)>);
+    static_assert(Tests::Utils::has_completion_scheduler_for<decltype(head), stdexec::set_value_t, stdexec::env<>>);
+    static_assert(Tests::Utils::has_completion_scheduler_for<decltype(head), stdexec::set_error_t, stdexec::env<>>);
+
+    auto sndr =
+        std::move(head)
+        | experimental::execution::fork_join(THEN_INCREMENT_ATOMIC(Device, data), THEN_INCREMENT_ATOMIC(Device, data));
 
     static_assert(stdexec::__sender_for<decltype(sndr), experimental::execution::fork_join_t>);
 

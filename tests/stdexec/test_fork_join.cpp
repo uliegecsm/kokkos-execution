@@ -1,3 +1,5 @@
+#include "gtest/gtest.h"
+
 #include "kokkos-execution/stdexec.hpp"
 
 #include "kokkos-execution/utils/ignore_warnings.hpp"
@@ -71,5 +73,9 @@ consteval bool test_fork_join_no_completion_scheduler_after_if_transition_in_clo
 }
 
 static_assert(test_fork_join_no_completion_scheduler_after_if_transition_in_closure());
+
+//! Because we need at least one discoverable runtime test per unit.
+TEST(is, useless) {
+}
 
 } // namespace Tests
