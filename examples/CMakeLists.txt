@@ -57,3 +57,4 @@ function(add_one_example)
 endfunction()
 
 add_subdirectory(graph)
+add_one_example(NAME transformer)
