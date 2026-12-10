@@ -18,13 +18,14 @@
  * In an optimized build, all these moves and destructors are thus expected to boil down to
  * initializing the result from the functors that were passed in.
  *
- * This cannot be observed at run time, so this file is only compiled, for a given @c CHAIN_LENGTH.
+ * This cannot be observed at run time, so this file is only compiled, for a given @c COMPOSITION_LENGTH.
  * The test then looks at the object file. In the function below, every @c Kokkos::View destructor is the one
  * of a moved-from view. Every functor comes from the caller, and every functor that is alive at the end
  * is returned to the caller. If the object file still references the function
  * that decrements the reference count of an allocation, then the compiler lost track of some moved-from object.
  *
- * The tests can be found in @ref tests/codegen/elide_moves.cpp.
+ * The tests can be found in @ref tests/codegen/test_move_elision.cpp, and in @ref tests/codegen/test_move_elision.py
+ * which compiles it for one length after the other.
  */
 
 #if !defined(COMPOSITION_LENGTH)
