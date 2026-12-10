@@ -225,6 +225,16 @@ class state {
                })) {
     }
 
+    template <typename Self>
+    explicit constexpr state(Self&& self, Receiver r) noexcept(
+        std::is_nothrow_constructible_v<F, decltype(std::get<0>(::STDEXEC::__facade::__get_data(std::declval<Self>())))>
+        && nothrow_connect_)
+        : state(
+              std::get<1>(::STDEXEC::__facade::__get_data((Self&&) self)),
+              std::get<0>(::STDEXEC::__facade::__get_data((Self&&) self)),
+              (Receiver&&) r) {
+    }
+
     constexpr void start() & noexcept {
         const auto ptr = std::get_if<operation_state_type_>(&ops_);
         STDEXEC_ASSERT(ptr);
@@ -279,20 +289,6 @@ constexpr void state<Sender, F, Receiver>::receiver_type_::set_stopped(Args&&...
     ::STDEXEC::set_stopped((Receiver&&) self_.r_, (Args&&) args...);
 }
 
-template <typename Sender, typename Receiver>
-class nothrow_get_state {
-    using tuple_type_ = std::remove_cvref_t<::STDEXEC::__data_of<Sender>>;
-    using sender_type_ = ::STDEXEC::__copy_cvref_t<Sender, std::tuple_element_t<1, tuple_type_>>;
-    using invocable_type_ = std::tuple_element_t<0, tuple_type_>;
-   public:
-    static constexpr bool value = std::is_nothrow_constructible_v<
-        state<sender_type_, invocable_type_, Receiver>,
-        sender_type_,
-        ::STDEXEC::__copy_cvref_t<Sender, invocable_type_>,
-        Receiver
-    >;
-};
-
 template <typename Tuple, typename, typename = std::remove_cvref_t<Tuple>>
 struct get_state_result;
 
@@ -330,13 +326,7 @@ struct impl : public ::STDEXEC::__facade::__defaults {
     }
 
     template <typename Sender, typename Receiver>
-    static constexpr auto __get_state(Sender&& sender, Receiver r) noexcept(nothrow_get_state<Sender, Receiver>::value)
-        -> get_state_result<::STDEXEC::__data_of<Sender>, Receiver>::type {
-        auto&& [_, tuple] = (Sender&&) sender;
-        auto&& [f, inner] = (decltype(tuple)&&) tuple;
-        return typename get_state_result<::STDEXEC::__data_of<Sender>, Receiver>::type(
-            (decltype(inner)&&) inner, (decltype(f)&&) f, (Receiver&&) r);
-    }
+    using __state_type = get_state_result<::STDEXEC::__data_of<Sender>, Receiver>::type;
 
     template <typename State, typename Children>
     static constexpr ::STDEXEC::__facade::__effects<> __start(State& state, Children&) noexcept {

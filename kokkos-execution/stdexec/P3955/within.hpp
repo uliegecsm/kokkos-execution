@@ -163,6 +163,16 @@ class state {
                  })) {
     }
 
+    template <typename Self>
+    explicit constexpr state(Self&& self, Receiver r) noexcept(
+        std::is_nothrow_constructible_v<Sender, decltype(::STDEXEC::__facade::__get_child<1>(std::declval<Self>()))>
+        && nothrow_construct_connect_)
+        : state(
+              ::STDEXEC::__facade::__get_child<0>((Self&&) self),
+              ::STDEXEC::__facade::__get_child<1>((Self&&) self),
+              (Receiver&&) r) {
+    }
+
     constexpr void start() & noexcept {
         const auto ptr = std::get_if<enter_state_type_>(&state_);
         STDEXEC_ASSERT(ptr);
@@ -243,17 +253,6 @@ struct connect_result {
     using __f = state<Scope, std::remove_cvref_t<Sender>, Receiver>;
 };
 
-template <typename Receiver>
-struct nothrow_connect {
-    template <typename Scope, typename Sender>
-    using __f = std::is_nothrow_constructible<
-        typename connect_result<Receiver>::template __f<Scope, Sender>,
-        Scope,
-        Sender,
-        Receiver
-    >;
-};
-
 //  The operation state connects (and starts) the children itself, and the
 //  completion signatures and attributes are given rather than derived by the
 //  facade from effect tokens
@@ -283,18 +282,7 @@ class impl : public ::STDEXEC::__facade::__defaults {
     }
 
     template <typename Sender, typename Receiver>
-    static constexpr auto __get_state(Sender&& sender, Receiver r)
-        noexcept(::STDEXEC::__children_of<Sender, nothrow_connect<Receiver>>::value)
-            -> ::STDEXEC::__children_of<Sender, connect_result<Receiver>> {
-        return ::STDEXEC::__apply(
-            [&](auto&&, auto&&, auto&& scope, auto&& sender) noexcept(
-                ::STDEXEC::__children_of<Sender, nothrow_connect<Receiver>>::value)
-                -> ::STDEXEC::__children_of<Sender, connect_result<Receiver>> {
-                return ::STDEXEC::__children_of<Sender, connect_result<Receiver>>(
-                    (decltype(scope)&&) scope, (decltype(sender)&&) sender, (Receiver&&) r);
-            },
-            (Sender&&) sender);
-    }
+    using __state_type = ::STDEXEC::__children_of<Sender, connect_result<Receiver>>;
 
     template <typename State, typename Children>
     static constexpr ::STDEXEC::__facade::__effects<> __start(State& state, Children&) noexcept {
