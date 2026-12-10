@@ -7,24 +7,11 @@ if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
 
   set(TEST_NAME "${gprr_PARENT_RELPATH_REPR}_move_elision")
 
-  # Lengths of the sender composition.
-  foreach(
-    LENGTH IN
-    ITEMS 1
-          2
-          3
-          4
-          5
-          28
-          29
-          30
-  )
-    set(TARGET_NAME "${TEST_NAME}.${LENGTH}")
-
-    add_library(${TARGET_NAME} OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/test_move_elision.cpp)
-    target_compile_definitions(${TARGET_NAME} PRIVATE COMPOSITION_LENGTH=${LENGTH})
-    target_link_libraries(${TARGET_NAME} PRIVATE Kokkos::Execution)
-  endforeach()
+  # The test compiles the source file itself, for each length of the composition of senders that it needs. This object
+  # library tells it how.
+  add_library(${TEST_NAME} OBJECT ${SOURCE_FILE})
+  target_compile_definitions(${TEST_NAME} PRIVATE COMPOSITION_LENGTH=1)
+  target_link_libraries(${TEST_NAME} PRIVATE Kokkos::Execution)
 
   find_package(Python REQUIRED COMPONENTS Interpreter)
 
@@ -34,6 +21,7 @@ if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
 
   test_environment(${TEST_NAME} CMAKE_BINARY_DIR set ${CMAKE_BINARY_DIR})
   test_environment(${TEST_NAME} CMAKE_CURRENT_BINARY_DIR set ${CMAKE_CURRENT_BINARY_DIR})
+  test_environment(${TEST_NAME} TARGET_NAME set ${TEST_NAME})
 
   set_tests_properties(${TEST_NAME} PROPERTIES LABELS "codegen")
 else()
