@@ -146,8 +146,11 @@ class state {
     typename impl_::storage_type storage_;
     ::STDEXEC::connect_result_t<typename impl_::sender_type, Receiver> op_;
    public:
-    explicit constexpr state(Tuple&& t, Receiver r) noexcept(impl_::nothrow)
-        : op_(::STDEXEC::connect(impl_::impl((Tuple&&) t, storage_), (Receiver&&) r)) {
+    template <typename Self>
+    explicit constexpr state(Self&& self, Receiver r) noexcept(impl_::nothrow)
+        : op_(::STDEXEC::connect(
+              impl_::impl(::STDEXEC::__facade::__get_data((Self&&) self), storage_),
+              (Receiver&&) r)) {
     }
 
     constexpr void start() & noexcept {
@@ -186,15 +189,7 @@ class impl : public ::STDEXEC::__facade::__defaults {
     }
 
     template <typename Sender, typename Receiver>
-    static constexpr auto
-        __get_state(Sender&& sender, Receiver r) noexcept(std::is_nothrow_constructible_v<
-                                                          state<::STDEXEC::__data_of<Sender>, Receiver>,
-                                                          ::STDEXEC::__data_of<Sender>,
-                                                          Receiver
-        >) -> state<::STDEXEC::__data_of<Sender>, Receiver> {
-        auto&& [_, tuple] = (Sender&&) sender;
-        return state<decltype(tuple), Receiver>((decltype(tuple)&&) tuple, (Receiver&&) r);
-    }
+    using __state_type = state<::STDEXEC::__data_of<Sender>, Receiver>;
 
     template <typename State, typename Children>
     static constexpr ::STDEXEC::__facade::__effects<> __start(State& state, Children&) noexcept {
