@@ -27,6 +27,7 @@ import kokkos.graph;
 #include "kokkos-execution/impl/diagnostics.hpp"
 #include "kokkos-execution/impl/dispatch_label.hpp"
 #include "kokkos-execution/impl/env.hpp"
+#include "kokkos-execution/impl/get_exec.hpp"
 #include "kokkos-execution/impl/macros.hpp"
 #include "kokkos-execution/impl/queryable.hpp"
 #include "kokkos-execution/impl/sender_concepts.hpp"
@@ -201,6 +202,13 @@ struct WhenAllOpState
         typename state_t::graph_t& requires std::same_as<graph_composition_policy_t, GraphComposition::Create>
     {
         return state.graph;
+    }
+
+    [[nodiscard]]
+    auto query(Impl::get_exec_t) const & noexcept -> decltype(auto)
+        requires std::is_same_v<graph_composition_policy_t, GraphComposition::Create>
+    {
+        return Impl::ExecutionSpaceRef{state.get_device_handle().m_exec};
     }
 
     /**

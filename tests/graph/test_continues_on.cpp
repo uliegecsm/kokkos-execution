@@ -14,6 +14,7 @@ PRAGMA_DIAGNOSTIC_POP
 #include "tests/utils/callback_matchers.hpp"
 #include "tests/utils/category.hpp"
 #include "tests/utils/check_continues_on.hpp"
+#include "tests/utils/functors/increment.hpp"
 #include "tests/utils/functors/load_check_add.hpp"
 #include "tests/utils/functors/no_op.hpp"
 #include "tests/utils/functors/throws_when_copied.hpp"
@@ -51,6 +52,7 @@ class TEST_CATEGORY(ContinuesOnTest)
         DeallocateDataEvent,
         Kokkos::Execution::Impl::RecordEvent,
         Kokkos::Execution::Impl::WaitEvent,
+        Kokkos::Execution::GraphImpl::GraphAddAggregateNodeEvent,
         Kokkos::Execution::GraphImpl::GraphAddNodeEvent,
         Kokkos::Execution::GraphImpl::GraphCreateEvent,
         Kokkos::Execution::GraphImpl::GraphInstantiateEvent,
@@ -64,7 +66,7 @@ class TEST_CATEGORY(ContinuesOnTest)
 consteval bool test_schedule_from_sndr_traits() {
     using schd_sndr_t = typename TEST_CATEGORY(ContinuesOnTest)::schedule_sender_t;
 
-    using schedule_from_sndr_t = Kokkos::Execution::GraphImpl::ScheduleFromSender<TEST_EXECUTION_SPACE, schd_sndr_t>;
+    using schedule_from_sndr_t = Kokkos::Execution::GraphImpl::ScheduleFromSender<schd_sndr_t>;
 
     static_assert(stdexec::__nothrow_connectable<schedule_from_sndr_t, Tests::Utils::SinkReceiver>);
     static_assert(stdexec::__nothrow_connectable<const schedule_from_sndr_t&, Tests::Utils::SinkReceiver>);
@@ -529,6 +531,85 @@ TEST_F(TEST_CATEGORY(ContinuesOnTest), transition_to_another_graph_scheduler_ins
     }
 
     ASSERT_EQ(data(), 9);
+}
+
+/**
+ * @test Use @c stdexec::continues_on after a @c stdexec::when_all that created a @c Kokkos::Experimental::Graph.
+ *
+ * @c stdexec::when_all has no completion scheduler.
+ */
+TEST_F(TEST_CATEGORY(ContinuesOnTest), continues_on_after_when_all) {
+    const view_s_t data(Kokkos::view_alloc(exec, "data - shared space"));
+
+    const context_t gctx{exec};
+
+    using functor_t = Tests::Utils::Functors::LoadCheckAdd<value_t, on_device>;
+
+    auto sndr = stdexec::when_all(
+                    stdexec::schedule(gctx.get_scheduler()) | THEN_INCREMENT_ATOMIC(Device, data),
+                    stdexec::schedule(gctx.get_scheduler()) | THEN_INCREMENT_ATOMIC(Device, data))
+              | stdexec::continues_on(gctx.get_scheduler())
+              | stdexec::then(functor_t{.prev = 2, .value = 3, .data = data.data()});
+
+    ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
+
+    const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(
+        std::move(sndr)); // NOLINT(performance-move-const-arg)
+
+    ASSERT_THAT(
+        recorded_events,
+        testing::ElementsAre(
+            MATCHER_FOR_GRAPH_CREATE(Kokkos::Experimental::get_device_handle(TEST_EXECUTION_SPACE{})),
+            MATCHER_FOR_GRAPH_ADDNODE(
+                recorded_events.at(0), device_handle, MATCHER_FOR_GRAPH_ROOT_NODE_OF(recorded_events.at(0))),
+            MATCHER_FOR_GRAPH_ADDNODE(
+                recorded_events.at(0), device_handle, MATCHER_FOR_GRAPH_ROOT_NODE_OF(recorded_events.at(0))),
+            MATCHER_FOR_GRAPH_ADD_AGGREGATE_NODE(
+                recorded_events.at(0),
+                MATCHER_FOR_GRAPH_NODE_OF(recorded_events.at(1)),
+                MATCHER_FOR_GRAPH_NODE_OF(recorded_events.at(2))),
+            MATCHER_FOR_GRAPH_CREATE(device_handle),
+            MATCHER_FOR_GRAPH_ADDNODE(
+                recorded_events.at(4), device_handle, MATCHER_FOR_GRAPH_ROOT_NODE_OF(recorded_events.at(4))),
+            MATCHER_FOR_GRAPH_SUBMIT(TEST_EXECUTION_SPACE{}, recorded_events.at(0)),
+            MATCHER_FOR_BEGIN_FENCE(TEST_EXECUTION_SPACE{}, dispatch_label(exec, "schedule_from")),
+            MATCHER_FOR_GRAPH_SUBMIT(exec, recorded_events.at(4)),
+            MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
+
+    ASSERT_EQ(data(), 5);
+}
+
+/**
+ * @test Use @c stdexec::continues_on after a @c stdexec::when_all that did not created a @c Kokkos::Experimental::Graph.
+ *
+ * @c stdexec::when_all has no completion scheduler.
+ */
+TEST_F(TEST_CATEGORY(ContinuesOnTest), continues_on_after_when_all_no_graph_created) {
+    const view_s_t data(Kokkos::view_alloc(exec, "data - shared space"));
+
+    const context_t gctx{exec};
+
+    using functor_t = Tests::Utils::Functors::LoadCheckAdd<value_t, on_device>;
+
+    auto sndr = stdexec::when_all(stdexec::schedule(gctx.get_scheduler()), stdexec::schedule(gctx.get_scheduler()))
+              | stdexec::continues_on(gctx.get_scheduler())
+              | stdexec::then(functor_t{.prev = 0, .value = 3, .data = data.data()});
+
+    ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
+
+    const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(
+        std::move(sndr)); // NOLINT(performance-move-const-arg)
+
+    ASSERT_THAT(
+        recorded_events,
+        testing::ElementsAre(
+            MATCHER_FOR_GRAPH_CREATE(device_handle),
+            MATCHER_FOR_GRAPH_ADDNODE(
+                recorded_events.at(0), device_handle, MATCHER_FOR_GRAPH_ROOT_NODE_OF(recorded_events.at(0))),
+            MATCHER_FOR_GRAPH_SUBMIT(exec, recorded_events.at(0)),
+            MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
+
+    ASSERT_EQ(data(), 3);
 }
 
 } // namespace Tests::GraphImpl
