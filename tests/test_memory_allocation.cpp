@@ -18,6 +18,8 @@ PRAGMA_DIAGNOSTIC_POP
 #include "tests/utils/callback_matchers.hpp"
 #include "tests/utils/category.hpp"
 #include "tests/utils/first_element.hpp"
+#include "tests/utils/functors/increment.hpp"
+#include "tests/utils/functors/set_view_values.hpp"
 #include "tests/utils/functors/sum_indices.hpp"
 #include "tests/utils/sink_receiver.hpp"
 #include "tests/utils/stdexec.hpp"
@@ -205,6 +207,125 @@ TEST_F(TEST_CATEGORY(MemoryAllocationTest), compute_operation) {
             }()));
 
         EXPECT_EQ(witness(), 861);
+    }
+    Kokkos::utils::callbacks::Manager::unregister_listener(recorder_listener.get());
+}
+
+TEST_F(TEST_CATEGORY(MemoryAllocationTest), buffer) {
+    // Kokkos::Execution::ExecutionSpaceContext<TEST_EXECUTION_SPACE> esc{exec};
+
+    auto buffer = Kokkos::Execution::buffer<int[42], Kokkos::HostSpace>(Kokkos::view_alloc("my label"));
+
+    static_assert(std::same_as<
+                  decltype(buffer),
+                  Kokkos::Execution::Impl::Buffer<
+                      Kokkos::View<int[42], Kokkos::HostSpace>,
+                      Kokkos::Impl::ViewCtorProp<std::string>
+                  >
+    >);
+
+    buffer.reserve();
+
+    buffer.commit();
+
+    // do something with buffer
+    ASSERT_NE(buffer.get().data_handle(), nullptr);
+
+    Kokkos::parallel_for(42, KOKKOS_LAMBDA(const int index) { buffer.get().operator[](index) = index; });
+    Kokkos::fence();
+
+    buffer.decommit();
+    buffer.release();
+}
+
+template <typename BufferAType, typename BufferBType, typename WitnessType>
+struct PlayWithBuffers {
+    BufferAType buffer_a;
+    BufferBType buffer_b;
+    WitnessType witness;
+
+    KOKKOS_FUNCTION
+    void operator()() const noexcept {
+        buffer_b[0] = 2 * buffer_a[0];
+        buffer_b[1] = buffer_b[0];
+        witness() += buffer_a[0] + buffer_b[0] + buffer_b[1];
+    }
+};
+
+TEST_F(TEST_CATEGORY(MemoryAllocationTest), with_buffers) {
+    Kokkos::Execution::ExecutionSpaceContext<TEST_EXECUTION_SPACE> esc{exec};
+
+    using witness_t = Kokkos::View<int, Kokkos::SharedSpace>;
+
+    const witness_t witness(Kokkos::view_alloc(exec, "witness"));
+
+    const auto recorder_listener = std::make_shared<recorder_listener_t>();
+
+    Kokkos::utils::callbacks::Manager::register_listener(recorder_listener);
+    {
+        bool evaluated = false;
+
+        using expt_buffer_a_t = Kokkos::mdspan<
+            int,
+            Kokkos::extents<long unsigned int, 1>,
+            Kokkos::layout_right_padded<>,
+            Kokkos::Impl::SpaceAwareAccessor<Kokkos::HostSpace, Kokkos::default_accessor<int>>
+        >;
+
+        auto sndr =
+            stdexec::schedule(esc.get_scheduler()) | THEN_INCREMENT(witness)
+            | Kokkos::Execution::with_buffers(
+                [&evaluated, &witness]<typename BufferAType, typename BufferBType>(
+                    BufferAType& buffer_a, BufferBType& buffer_b) -> stdexec::__sender_adaptor_closure auto {
+                    evaluated = true;
+
+                    static_assert(std::same_as<BufferAType, expt_buffer_a_t>);
+                    static_assert(std::same_as<
+                                  BufferBType,
+                                  Kokkos::mdspan<
+                                      int,
+                                      Kokkos::dims<1, unsigned long>,
+                                      Kokkos::layout_right_padded<>,
+                                      Kokkos::Impl::SpaceAwareAccessor<Kokkos::HostSpace, Kokkos::default_accessor<int>>
+                                  >
+                    >);
+
+                    return Kokkos::Execution::parallel_for(
+                               1, Tests::Utils::Functors::SetViewValues<BufferAType, 21>{.data = buffer_a})
+                         | stdexec::then(
+                               PlayWithBuffers<BufferAType, BufferBType, witness_t>{
+                                   .buffer_a = buffer_a, .buffer_b = buffer_b, .witness = witness});
+                },
+                Kokkos::Execution::buffer<int[1], Kokkos::LayoutRight, TEST_EXECUTION_SPACE>(
+                    Kokkos::view_alloc("label")),
+                Kokkos::Execution::buffer<int*, Kokkos::LayoutRight, TEST_EXECUTION_SPACE>(
+                    Kokkos::view_alloc(Kokkos::WithoutInitializing), 2))
+            | THEN_INCREMENT(witness);
+
+        using sndr_t = decltype(sndr);
+
+        static_assert(stdexec::dependent_sender<sndr_t>);
+
+        EXPECT_THAT(recorder_listener->recorded_events, ::testing::SizeIs(0));
+        EXPECT_THAT(evaluated, testing::IsFalse());
+
+        stdexec::sync_wait(std::move(sndr));
+
+        EXPECT_THAT(evaluated, testing::IsTrue());
+
+        //! @todo The middle fence is avoidable, probably by customizing @c exec::within.
+        EXPECT_THAT(
+            recorder_listener->recorded_events,
+            testing::ElementsAre(
+                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+                MATCHER_FOR_BEGIN_PFOR(
+                    exec, (Kokkos::Impl::TypeInfo<Tests::Utils::Functors::SetViewValues<expt_buffer_a_t, 21>>::name())),
+                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "after dispatch")),
+                MATCHER_FOR_BEGIN_SINGLE(exec, dispatch_label(exec, "then")),
+                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
+
+        EXPECT_EQ(witness(), 42 + 42 + 21 + 1 + 1);
     }
     Kokkos::utils::callbacks::Manager::unregister_listener(recorder_listener.get());
 }
