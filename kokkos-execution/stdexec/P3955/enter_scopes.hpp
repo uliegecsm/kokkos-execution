@@ -16,327 +16,278 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 #pragma once
 
-#include <atomic>
+#include "enter_scope_sender.hpp"
+#include "exec/storage_for_completion_signatures.hpp"
+#include "exec/variant_sender.hpp"
+#include "exit_scope_sender.hpp"
+#include "stdexec/__detail/__sender_facade.hpp"
+#include "stdexec/execution.hpp"
+
 #include <cstddef>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <variant>
 
-#include "elide.hpp"
-#include "enter_scope_sender.hpp"
-#include "stdexec/execution.hpp"
-#include "storage_for_completion_signatures.hpp"
-
-#include <iostream>
+#include "stdexec/__detail/__prologue.hpp"
 
 namespace experimental::execution {
+struct enter_scopes_t;
 
-namespace detail::enter_scopes {
+namespace _enter_scopes {
+using namespace STDEXEC;
 
-struct t {
-    template <::exec::enter_scope_sender... Senders>
-    constexpr ::exec::enter_scope_sender auto operator()(Senders&&... senders) const
-        noexcept((std::is_nothrow_constructible_v<std::remove_cvref_t<Senders>, Senders> && ...)) {
-        return ::STDEXEC::__facade::__sender{t(), ::STDEXEC::__(), (Senders&&) senders...};
+// The key of the operation that enters the scopes (in parallel, as if by when_all)
+struct __enter_op { };
+
+// The key of the operation that exits the scopes that were entered, when entering
+// another failed
+struct __rollback_op { };
+
+struct __algo;
+
+// Stores the exit scope sender that an enter scope sender sends
+template <class _Storage>
+struct __store_exit {
+    template <class _Exit>
+    constexpr void operator()(_Exit&& __exit) const noexcept {
+        __storage_->emplace(static_cast<_Exit&&>(__exit));
     }
 
-    template <::exec::enter_scope_sender Sender>
-    constexpr ::exec::enter_scope_sender auto operator()(Sender&& sender) const
-        noexcept(std::is_nothrow_constructible_v<std::remove_cvref_t<Sender>, Sender>) {
-        return (Sender&&) sender;
-    }
-
-    constexpr ::exec::enter_scope_sender auto operator()() const noexcept {
-        return ::STDEXEC::just(::STDEXEC::just());
-    }
+    _Storage* __storage_;
 };
 
-template <::exec::enter_scope_sender Sender, typename Receiver, typename RollbackReceiver>
-class enter_scope_sender_state {
-    using env_type_ = ::STDEXEC::env_of_t<Receiver>;
-    using exit_scope_sender_type_ = ::exec::exit_scope_sender_of_t<Sender, env_type_>;
+// When entering one scope fails, those of the others that were entered are exited, and
+// those that were not are skipped.
+template <class _Exit>
+using __rollback_child_t = __if_c<
+    std::is_same_v<_Exit, __call_result_t<just_t>>,
+    variant_sender<_Exit>,
+    variant_sender<__call_result_t<just_t>, _Exit>
+>;
 
-    struct receiver_type_ : Receiver {
-        //  Note the parameter is by value which means that we can't possibly have a
-        //  reference back into the operation state, this is exception safe because
-        //  exit senders must be nothrow decay-copyable
-        constexpr void set_value(exit_scope_sender_type_ sender) && noexcept {
-            auto base = (Receiver&&) *this;
-            auto&& self = self_;
-            //  This destroys *this
-            self.storage_.template emplace<exit_scope_sender_type_>(std::move(sender));
-            ::STDEXEC::set_value(std::move(base));
-        }
+// The types that enter_scopes(children...) uses, given the receiver's environment, _Env
+template <class _Sender, class _Env, class = __make_indices<__nbr_children_of<_Sender>>>
+struct __types;
 
-        enter_scope_sender_state& self_;
-    };
+template <class _Sender, class _Env, std::size_t... _Is>
+struct __types<_Sender, _Env, __indices<_Is...>> {
+    template <std::size_t _Idx>
+    using __child_t = __decay_t<__facade::__nth_child_of_t<_Sender, _Idx>>;
 
-    using operation_state_type_ = ::STDEXEC::connect_result_t<Sender, receiver_type_>;
-    using rollback_operation_state_type_ = ::STDEXEC::connect_result_t<exit_scope_sender_type_, RollbackReceiver>;
-    std::variant<operation_state_type_, exit_scope_sender_type_, rollback_operation_state_type_> storage_;
-    static constexpr bool nothrow_constructible_ = ::STDEXEC::__nothrow_connectable<Sender, Receiver>;
-   public:
-    constexpr explicit enter_scope_sender_state(Sender&& sender, Receiver r) noexcept(nothrow_constructible_)
-        : storage_(std::in_place_type<operation_state_type_>, ::exec::elide([&]() noexcept(nothrow_constructible_) {
-                       return ::STDEXEC::connect((Sender&&) sender, receiver_type_{{(Receiver&&) r}, *this});
-                   })) {
-    }
+    template <std::size_t _Idx>
+    using __exit_t = exit_scope_sender_of_t<__child_t<_Idx>, _Env>;
 
-    constexpr void start() & noexcept {
-        const auto ptr = std::get_if<operation_state_type_>(&storage_);
-        STDEXEC_ASSERT(ptr);
-        ::STDEXEC::start(*ptr);
-    }
+    template <std::size_t _Idx>
+    using __exit_storage_t = std::optional<__exit_t<_Idx>>;
 
-    [[nodiscard]]
-    constexpr bool connect_rollback(RollbackReceiver r) & noexcept {
-        const auto ptr = std::get_if<exit_scope_sender_type_>(&storage_);
-        if (!ptr) {
-            return false;
-        }
-        auto sender = std::move(*ptr);
-        storage_.template emplace<rollback_operation_state_type_>(
-            ::exec::elide([&]() noexcept { return ::STDEXEC::connect(std::move(sender), std::move(r)); }));
-        return true;
-    }
+    using __exits_t = std::tuple<__exit_storage_t<_Is>...>;
 
-    constexpr void start_rollback() & noexcept {
-        if (const auto ptr = std::get_if<rollback_operation_state_type_>(&storage_); ptr) {
-            ::STDEXEC::start(*ptr);
-        }
-    }
+    using __enter_sender_t =
+        __call_result_t<when_all_t, __call_result_t<then_t, __child_t<_Is>, __store_exit<__exit_storage_t<_Is>>>...>;
 
-    constexpr exit_scope_sender_type_&& complete() && noexcept {
-        const auto ptr = std::get_if<exit_scope_sender_type_>(&storage_);
-        STDEXEC_ASSERT(ptr);
-        return std::move(*ptr);
-    }
+    using __rollback_sender_t = __call_result_t<when_all_t, __rollback_child_t<__exit_t<_Is>>...>;
+
+    // What the operation sends when the scopes were entered
+    using __exit_sender_t = __call_result_t<when_all_t, __exit_t<_Is>...>;
 };
 
-template <typename...>
-using remove_set_value_t = ::STDEXEC::completion_signatures<>;
+// (Without an environment, which the walk asks for when it has none, env<>.)
+template <class _Sender, class... _Env>
+using __types_t = __types<__decay_t<_Sender>, __m_at_c<0, __decay_t<_Env>..., env<>>>;
 
-template <typename... Senders>
-using exit_sender_t = decltype(::STDEXEC::when_all(std::declval<Senders>()...));
-
-template <typename... Env>
-struct storage_for_completion_signatures {
-    template <typename... Senders>
-    using __f = ::exec::storage_for_completion_signatures<::STDEXEC::transform_completion_signatures<
-        ::STDEXEC::__concat_completion_signatures_t<::STDEXEC::completion_signatures_of_t<Senders, Env...>...>,
-        ::STDEXEC::completion_signatures<>,
-        remove_set_value_t
-    >>;
+// The completions of entering the scopes which are not values: one of these is stored
+// (and the scopes which were entered are exited) before it's sent.
+template <class _Sig>
+struct __non_value {
+    using __t = completion_signatures<_Sig>;
 };
 
-template <typename Receiver, typename... Senders>
-class state {
-    using env_type_ = ::STDEXEC::env_of_t<Receiver>;
-
-    struct receiver_base_ {
-        using receiver_concept = ::STDEXEC::receiver_t;
-        constexpr env_type_ get_env() const noexcept;
-        state& self_;
-    };
-
-    struct receiver_type_ : receiver_base_ {
-        using receiver_base_::self_;
-        constexpr void set_value() && noexcept;
-        template <typename... Args>
-        constexpr void set_error(Args&&...) && noexcept;
-        template <typename... Args>
-        constexpr void set_stopped(Args&&...) && noexcept;
-    };
-
-    struct rollback_receiver_type_ : receiver_base_ {
-        using receiver_base_::self_;
-        constexpr void set_value() && noexcept;
-    };
-
-    template <typename S>
-    using state_type_ = enter_scope_sender_state<S, receiver_type_, rollback_receiver_type_>;
-    Receiver r_;
-    std::tuple<state_type_<Senders>...> states_;
-    //  TODO: There's no need for these two members if no child can fail or stop
-    typename storage_for_completion_signatures<::STDEXEC::env_of_t<Receiver>>::template __f<Senders...> storage_;
-    std::atomic<bool> stored_{false};
-    std::atomic<std::size_t> outstanding_{sizeof...(Senders)};
-
-    constexpr bool is_complete_() noexcept {
-        return outstanding_.fetch_sub(1, std::memory_order_acq_rel) == 1;
-    }
-
-    constexpr void complete_() noexcept {
-        if (!is_complete_()) {
-            return;
-        }
-        std::apply(
-            [&](auto&... states) noexcept {
-                if (stored_.load(std::memory_order_relaxed)) {
-                    //  Starting with one prevents the child operations from finalizing
-                    //  the operation out from under us, thereby preventing UB (it does
-                    //  require that we check to see if we have to finalize as we
-                    //  complete, see below)
-                    outstanding_.store(1, std::memory_order_relaxed);
-                    const auto impl = [&](auto& state) noexcept {
-                        if (state.connect_rollback(rollback_receiver_type_{{*this}})) {
-                            outstanding_.fetch_add(1, std::memory_order_relaxed);
-                        }
-                    };
-                    (impl(states), ...);
-                    (states.start_rollback(), ...);
-                    rollback_complete_();
-                } else {
-                    ::STDEXEC::set_value(std::move(r_), ::STDEXEC::when_all(std::move(states).complete()...));
-                }
-            },
-            states_);
-    }
-
-    template <typename... Args>
-    constexpr void fail_(Args&&... args) noexcept {
-        if (!stored_.exchange(true, std::memory_order_relaxed)) {
-            storage_.arrive((Args&&) args...);
-        }
-        complete_();
-    }
-
-    constexpr void rollback_complete_() noexcept {
-        if (is_complete_()) {
-            std::move(storage_).complete(std::move(r_));
-        }
-    }
-
-    template <std::size_t... Is, typename Self>
-    explicit constexpr state(std::index_sequence<Is...>, Self&& self, Receiver r)
-        noexcept((std::is_nothrow_constructible_v<state_type_<Senders>, Senders, receiver_type_> && ...))
-        : state((Receiver&&) r, ::STDEXEC::__facade::__get_child<Is>((Self&&) self)...) {
-    }
-   public:
-    explicit constexpr state(Receiver r, Senders&&... senders)
-        noexcept((std::is_nothrow_constructible_v<state_type_<Senders>, Senders, receiver_type_> && ...))
-        : r_((Receiver&&) r)
-        , states_(
-              ::exec::elide(
-                  [&]() noexcept(std::is_nothrow_constructible_v<state_type_<Senders>, Senders, receiver_type_>) {
-                      return state_type_<Senders>((Senders&&) senders, receiver_type_{{*this}});
-                  })...) {
-    }
-
-    template <typename Self>
-    explicit constexpr state(Self&& self, Receiver r)
-        noexcept((std::is_nothrow_constructible_v<state_type_<Senders>, Senders, receiver_type_> && ...))
-        : state(std::index_sequence_for<Senders...>{}, (Self&&) self, (Receiver&&) r) {
-    }
-
-    constexpr void start() & noexcept {
-        std::apply([](auto&&... states) noexcept { (states.start(), ...); }, states_);
-    }
+template <class... _Args>
+struct __non_value<set_value_t(_Args...)> {
+    using __t = completion_signatures<>;
 };
 
-template <typename Receiver, typename... Senders>
-constexpr auto state<Receiver, Senders...>::receiver_base_::get_env() const noexcept -> env_type_ {
-    return ::STDEXEC::get_env(self_.r_);
-}
+template <class _Sigs>
+struct __non_values;
 
-template <typename Receiver, typename... Senders>
-constexpr void state<Receiver, Senders...>::receiver_type_::set_value() && noexcept {
-    self_.complete_();
-}
+template <class... _Sigs>
+struct __non_values<completion_signatures<_Sigs...>> {
+    using __t = __concat_completion_signatures_t<completion_signatures<>, typename __non_value<_Sigs>::__t...>;
+};
 
-template <typename Receiver, typename... Senders>
-template <typename... Args>
-constexpr void state<Receiver, Senders...>::receiver_type_::set_error(Args&&... args) && noexcept {
-    self_.fail_(::STDEXEC::set_error, (Args&&) args...);
-}
+template <class _Sender, class _Receiver, class = __make_indices<__nbr_children_of<_Sender>>>
+struct __state;
 
-template <typename Receiver, typename... Senders>
-template <typename... Args>
-constexpr void state<Receiver, Senders...>::receiver_type_::set_stopped(Args&&... args) && noexcept {
-    self_.fail_(::STDEXEC::set_stopped, (Args&&) args...);
-}
-
-template <typename Receiver, typename... Senders>
-constexpr void state<Receiver, Senders...>::rollback_receiver_type_::set_value() && noexcept {
-    self_.rollback_complete_();
-}
-
-template <typename... Env>
-struct completions;
-
-template <typename Env>
-struct completions<Env> {
-    template <typename... Children>
-    using __f = ::STDEXEC::transform_completion_signatures<
-        ::STDEXEC::completion_signatures<::STDEXEC::set_value_t(
-            exit_sender_t<::exec::exit_scope_sender_of_t<Children, Env>...>)>,
-        typename storage_for_completion_signatures<Env>::template __f<Children...>::completion_signatures
+template <class _Sender, class _Receiver, std::size_t... _Is>
+struct __state<_Sender, _Receiver, __indices<_Is...>> {
+    using __types_t = _enter_scopes::__types_t<_Sender, env_of_t<_Receiver>>;
+    using __enter_sender_t = __types_t::__enter_sender_t;
+    using __rollback_sender_t = __types_t::__rollback_sender_t;
+    using __enter_rcvr_t = __facade::__receiver_t<__algo, __enter_op, __state, _Sender, _Receiver>;
+    using __rollback_rcvr_t = __facade::__receiver_t<__algo, __rollback_op, __state, _Sender, _Receiver>;
+    using __storage_t = storage_for_completion_signatures<
+        typename __non_values<__facade::__completions_of_t<__algo, __enter_op, _Sender, _Receiver>>::__t
     >;
+
+    // The operation that enters the scopes, and then the one that exits them if entering
+    // one of them failed. (A walk needs only the state's type, so it does not name them.)
+    struct __ops_lazy {
+        using __t = __variant<
+            connect_result_t<__enter_sender_t, __enter_rcvr_t>,
+            connect_result_t<__rollback_sender_t, __rollback_rcvr_t>
+        >;
+    };
+
+    using __ops_t = __facade::__lazy_state_ops_t<_Receiver, __ops_lazy, __variant<__facade::__walk_op>>;
+
+    static consteval auto __walking() noexcept -> bool {
+        return __facade::__walking_receiver<_Receiver>;
+    }
+
+    static constexpr bool __nothrow_v = (__nothrow_decay_copyable<__facade::__nth_child_of_t<_Sender, _Is>> && ...)
+                                     && __nothrow_connectable<__enter_sender_t, __enter_rcvr_t>;
+
+    constexpr explicit __state(_Sender&& __sndr, _Receiver&& __rcvr) noexcept(__nothrow_v)
+        : __rcvr_(static_cast<_Receiver&&>(__rcvr)) {
+        __facade::__emplace_state_op<_Receiver>(
+            __ops_,
+            STDEXEC::connect,
+            STDEXEC::when_all(
+                STDEXEC::then(
+                    __facade::__get_child<_Is>(static_cast<_Sender&&>(__sndr)),
+                    __store_exit<typename __types_t::template __exit_storage_t<_Is>>{&std::get<_Is>(__exits_)})...),
+            __enter_rcvr_t{this});
+    }
+
+    STDEXEC_IMMOVABLE(__state);
+
+    // Exits the scopes that were entered
+    constexpr auto __make_rollback_sender() noexcept -> __rollback_sender_t {
+        return STDEXEC::when_all(__make_rollback_child<_Is>()...);
+    }
+
+    template <std::size_t _Idx>
+    constexpr auto __make_rollback_child() noexcept {
+        using __exit_t = __types_t::template __exit_t<_Idx>;
+        using __result_t = __rollback_child_t<__exit_t>;
+        if (auto& __exit = std::get<_Idx>(__exits_))
+            return __result_t(static_cast<__exit_t&&>(*__exit));
+        return __result_t(STDEXEC::just());
+    }
+
+    // Exits all the scopes, which were all entered
+    constexpr auto __make_exit_sender() noexcept {
+        return STDEXEC::when_all(std::move(*std::get<_Is>(__exits_))...);
+    }
+
+    _Receiver __rcvr_;
+    typename __types_t::__exits_t __exits_{};
+    __storage_t __storage_{};
+    __ops_t __ops_{__no_init};
 };
 
-//  TODO: We should be able to get a better "message" than this
-struct FAILED_TO_FORM_COMPLETION_SIGNATURES { };
+// enter_scopes(children...): the enter scope senders are started in parallel, as if by
+// when_all. If they all complete with a value, the operation sends an exit scope sender
+// which exits all the scopes (in parallel, as if by when_all). Otherwise the first of
+// their other completions is stored, stop is requested of the others, the scopes which
+// were entered are exited, and then the stored completion is sent.
+struct __algo : __facade::__defaults {
+    // The types of the exit scope senders depend on the environment.
+    template <class _Sender>
+    static constexpr bool __depends_on_env = true;
 
-template <typename Receiver>
-struct connect_result {
-    template <typename... Children>
-    using __f = state<Receiver, Children...>;
-};
-
-//  The operation state connects (and starts) the children itself, and the
-//  completion signatures and attributes are given rather than derived by the
-//  facade from effect tokens
-class impl : public ::STDEXEC::__facade::__defaults {
-    template <typename Sender, typename... Env>
-    using completions_ = ::STDEXEC::__children_of<Sender, completions<Env...>>;
-   public:
+    // The children are connected (to when_all) in the state.
     static constexpr bool __connects_children = false;
 
-    template <typename Sender, typename... Env>
-    static consteval auto __get_completion_signatures() {
-        if constexpr (::STDEXEC::__minvocable_q<completions_, Sender, Env...>) {
-            return completions_<Sender, Env...>{};
-        } else if constexpr (sizeof...(Env) == 0) {
-            return STDEXEC::__throw_dependent_sender_error<Sender>();
+    // The senders that enter and exit the scopes are created at run time, so they are
+    // known only by their types.
+    template <class _Sender, class... _Env>
+    STDEXEC_ATTRIBUTE(always_inline)
+    static constexpr auto __nested_sender(__enter_op, _Sender const &, _Env const &...) noexcept
+        -> __mtype<typename __types_t<_Sender, _Env...>::__enter_sender_t> {
+        return {};
+    }
+
+    template <class _Sender, class... _Env>
+    STDEXEC_ATTRIBUTE(always_inline)
+    static constexpr auto __nested_sender(__rollback_op, _Sender const &, _Env const &...) noexcept
+        -> __mtype<typename __types_t<_Sender, _Env...>::__rollback_sender_t> {
+        return {};
+    }
+
+    // (See __facade::__state_type_t.)
+    template <class _Sender, class _Receiver>
+    using __state_type = __state<_Sender, _Receiver>;
+
+    template <class _State, class _Children>
+    STDEXEC_ATTRIBUTE(always_inline)
+    static constexpr auto __start(_State& __state, _Children&) noexcept {
+        return __facade::__start_nested<__enter_op>(STDEXEC::__var::__get<0>(__state.__ops_));
+    }
+
+    // All the scopes were entered: send the sender which exits them.
+    template <class _State>
+    static constexpr auto __complete(__enter_op, _State& __state, set_value_t) noexcept {
+        return __facade::__send(__state.__rcvr_, set_value, __state.__make_exit_sender());
+    }
+
+    // Entering a scope failed (or was stopped): store that, and exit the scopes which were
+    // entered.
+    template <class _State, class _Tag, class... _Args>
+    requires(!std::is_same_v<_Tag, set_value_t>)
+    static constexpr auto __complete(__enter_op, _State& __state, _Tag __tag, _Args&&... __args) noexcept {
+        using __started_t = __facade::__effects<__facade::__starts<__rollback_op>>;
+        if constexpr (_State::__walking()) {
+            return __started_t();
         } else {
-            return ::STDEXEC::__throw_compile_time_error<
-                FAILED_TO_FORM_COMPLETION_SIGNATURES,
-                ::STDEXEC::_WITH_SENDER_(Sender)
-            >();
+            __state.__storage_.arrive(__tag, static_cast<_Args&&>(__args)...);
+            // (This destroys the operation that entered the scopes.)
+            auto& __op = __state.__ops_.__emplace_from(
+                STDEXEC::connect, __state.__make_rollback_sender(), typename _State::__rollback_rcvr_t{&__state});
+            return __facade::__start_nested<__rollback_op>(__op);
         }
     }
 
-    template <typename Sender>
-    static constexpr ::STDEXEC::env<> __get_attrs(const Sender&) noexcept {
-        return {};
+    // The scopes which were entered were exited: send the stored completion.
+    template <class _State>
+    static constexpr auto __complete(__rollback_op, _State& __state, set_value_t) noexcept {
+        return std::move(__state.__storage_).complete(__state.__rcvr_);
+    }
+};
+} // namespace _enter_scopes
+
+struct enter_scopes_t {
+    template <enter_scope_sender... _Senders>
+    requires(sizeof...(_Senders) > 1)
+    constexpr enter_scope_sender auto
+        operator()(_Senders&&... __sndrs) const noexcept((STDEXEC::__nothrow_decay_copyable<_Senders> && ...)) {
+        return STDEXEC::__facade::__sender{enter_scopes_t(), STDEXEC::__(), static_cast<_Senders&&>(__sndrs)...};
     }
 
-    template <typename Sender, typename Receiver>
-    using __state_type = ::STDEXEC::__children_of<Sender, connect_result<Receiver>>;
+    template <enter_scope_sender _Sender>
+    constexpr enter_scope_sender auto
+        operator()(_Sender&& __sndr) const noexcept(STDEXEC::__nothrow_decay_copyable<_Sender>) {
+        return STDEXEC::__decay_t<_Sender>(static_cast<_Sender&&>(__sndr));
+    }
 
-    template <typename State, typename Children>
-    static constexpr ::STDEXEC::__facade::__effects<> __start(State& state, Children&) noexcept {
-        state.start();
-        return {};
+    constexpr enter_scope_sender auto operator()() const noexcept {
+        return STDEXEC::just(STDEXEC::just());
     }
 };
 
-} // namespace detail::enter_scopes
-
-using enter_scopes_t = detail::enter_scopes::t;
-inline constexpr enter_scopes_t enter_scopes;
-
+inline constexpr enter_scopes_t enter_scopes{};
 } // namespace experimental::execution
 
+namespace exec = experimental::execution;
+
 namespace STDEXEC {
-
 template <>
-struct __facade::__algorithm<::exec::enter_scopes_t> : ::exec::detail::enter_scopes::impl { };
-
+struct __facade::__algorithm<exec::enter_scopes_t> : exec::_enter_scopes::__algo { };
 } // namespace STDEXEC
+
+#include "stdexec/__detail/__epilogue.hpp"
 
 // NOLINTEND

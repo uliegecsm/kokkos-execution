@@ -46,7 +46,8 @@ using type_of_object_t = std::remove_cvref_t<Object>::type;
 
 template <object Object>
 using enter_scope_sender_of_object_t = std::invoke_result_t<Object, type_of_object_t<Object>*>;
-
 } // namespace experimental::execution
+
+namespace exec = experimental::execution;
 
 // NOLINTEND

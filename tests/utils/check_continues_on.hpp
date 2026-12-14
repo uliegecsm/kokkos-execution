@@ -34,7 +34,7 @@ consteval bool check_continues_on() {
     }
 
     //! It must advertise valid completion domain and scheduler for @c stdexec::set_value_t.
-    if constexpr (stdexec::__minvocable_q<stdexec::__completion_domain_of_t, stdexec::set_value_t, sndr_t>) {
+    if constexpr (stdexec::__mcallable_q<stdexec::__completion_domain_of_t, stdexec::set_value_t, sndr_t>) {
         static_assert(std::same_as<
                       stdexec::__detail::__completing_domain_t<stdexec::set_value_t, sndr_t>,
                       std::invoke_result_t<stdexec::get_completion_domain_t<stdexec::set_value_t>, Schd>

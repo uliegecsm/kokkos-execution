@@ -33,46 +33,47 @@ concept enter_scope_sender = ::STDEXEC::sender<Sender>;
 
 namespace detail::exit_scope_sender_of {
 
-template <typename Env, typename... Args>
-struct transform_set_value_impl;
-
-template <typename Env, ::exec::exit_scope_sender_in<Env> Sender>
-struct transform_set_value_impl<Env, Sender> {
-    using type = ::STDEXEC::completion_signatures<::STDEXEC::set_value_t(Sender)>;
+template <typename Signature>
+struct value_signatures {
+    using type = ::STDEXEC::__mlist<>;
 };
 
-template <typename Env>
-struct transform_set_value {
-    template <typename... Args>
-    using fn = transform_set_value_impl<Env, Args...>::type;
+template <typename... Args>
+struct value_signatures<::STDEXEC::set_value_t(Args...)> {
+    using type = ::STDEXEC::__mlist<::STDEXEC::set_value_t(Args...)>;
 };
 
-template <typename T>
-using transform_set_error = ::STDEXEC::completion_signatures<>;
+template <typename Env, typename ValueSignatures>
+struct impl { };
 
-template <typename Signatures>
-struct impl;
-
-template <typename Sender>
-struct impl<::STDEXEC::completion_signatures<::STDEXEC::set_value_t(Sender)>> {
+//  The sole value completion of an enter scope sender sends the exit scope
+//  sender (its other completions are errors and stopped, which are not
+//  constrained)
+template <typename Env, typename Sender>
+requires ::exec::exit_scope_sender_in<Sender, Env>
+struct impl<Env, ::STDEXEC::__mlist<::STDEXEC::set_value_t(Sender)>> {
     using type = Sender;
 };
+
+template <typename Env, typename Signatures>
+struct for_signatures;
+
+template <typename Env, typename... Signatures>
+struct for_signatures<Env, ::STDEXEC::completion_signatures<Signatures...>>
+    : impl<Env, ::STDEXEC::__mcall<::STDEXEC::__mconcat<>, typename value_signatures<Signatures>::type...>> { };
 
 } // namespace detail::exit_scope_sender_of
 
 template <enter_scope_sender Constructor, typename Env>
-using exit_scope_sender_of_t = detail::exit_scope_sender_of::impl<::STDEXEC::transform_completion_signatures<
-    ::STDEXEC::completion_signatures_of_t<Constructor, Env>,
-    ::STDEXEC::completion_signatures<>,
-    detail::exit_scope_sender_of::transform_set_value<Env>::template fn,
-    detail::exit_scope_sender_of::transform_set_error,
-    ::STDEXEC::completion_signatures<>
->>::type;
+using exit_scope_sender_of_t =
+    detail::exit_scope_sender_of::for_signatures<Env, ::STDEXEC::completion_signatures_of_t<Constructor, Env>>::type;
 
 template <typename Sender, typename Env>
 concept enter_scope_sender_in = enter_scope_sender<Sender> && ::STDEXEC::sender_in<Sender, Env>
                              && requires { typename exit_scope_sender_of_t<Sender, Env>; };
 
 } // namespace experimental::execution
+
+namespace exec = experimental::execution;
 
 // NOLINTEND

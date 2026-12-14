@@ -165,14 +165,16 @@ TEST_F(TEST_CATEGORY(MemoryAllocationTest), compute_operation) {
 
         static_assert(!Tests::Utils::has_completion_scheduler_for<sndr_t, stdexec::set_value_t, start_scheduler_env_t>);
 
-        static_assert(std::same_as<
-                      stdexec::__detail::__completing_domain_t<stdexec::set_value_t, sndr_t, start_scheduler_env_t>,
-                      stdexec::default_domain
-        >);
-        static_assert(std::same_as<
-                      stdexec::__detail::__completing_domain_t<stdexec::set_error_t, sndr_t, start_scheduler_env_t>,
-                      stdexec::default_domain
-        >);
+        static_assert(
+            std::same_as<
+                stdexec::__detail::__completing_domain_t<stdexec::set_value_t, sndr_t, start_scheduler_env_t>,
+                stdexec::indeterminate_domain<Kokkos::Execution::ExecutionSpaceImpl::Domain, stdexec::default_domain>
+            >);
+        static_assert(
+            std::same_as<
+                stdexec::__detail::__completing_domain_t<stdexec::set_error_t, sndr_t, start_scheduler_env_t>,
+                stdexec::indeterminate_domain<Kokkos::Execution::ExecutionSpaceImpl::Domain, stdexec::default_domain>
+            >);
 
         EXPECT_THAT(recorder_listener->recorded_events, ::testing::SizeIs(0));
         EXPECT_THAT(evaluated, testing::IsFalse());

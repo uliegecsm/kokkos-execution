@@ -16,293 +16,229 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 #pragma once
 
-#include <tuple>
+#include "enter_scope_sender.hpp"
+#include "exec/storage_for_completion_signatures.hpp"
+#include "stdexec/__detail/__sender_facade.hpp"
+#include "stdexec/execution.hpp"
+
+#include <exception>
+#include <optional>
 #include <type_traits>
 #include <utility>
-#include <variant>
 
-#include "elide.hpp"
-#include "enter_scope_sender.hpp"
-#include "stdexec/execution.hpp"
-#include "storage_for_completion_signatures.hpp"
+#include "stdexec/__detail/__prologue.hpp"
 
 namespace experimental::execution {
+struct within_t;
 
-namespace detail::within {
+namespace _within {
+using namespace STDEXEC;
 
-struct t {
-    template <::exec::enter_scope_sender Scope, ::STDEXEC::sender Sender>
-    constexpr ::STDEXEC::sender auto operator()(Scope&& scope, Sender&& sender) const noexcept(
-        std::is_nothrow_constructible_v<std::remove_cvref_t<Scope>, Scope>
-        && std::is_nothrow_constructible_v<std::remove_cvref_t<Sender>, Sender>) {
-        return ::STDEXEC::__facade::__sender{t(), ::STDEXEC::__(), (Scope&&) scope, (Sender&&) sender};
-    }
+// The key of the operation of the sender run within the scope (child 1, which is
+// connected only once the scope has been entered)
+struct __body_op { };
+
+// The key of the operation which exits the scope
+struct __exit_op { };
+
+struct __algo;
+
+// The types that within(scope, body) uses, given the receiver's environment (or none,
+// which the walk asks for when it has none: then env<>)
+template <class _Sender, class... _Env>
+struct __types {
+    using __env_t = __m_at_c<0, __decay_t<_Env>..., env<>>;
+    using __scope_t = __decay_t<__facade::__nth_child_of_t<__decay_t<_Sender>, 0>>;
+    using __body_t = __decay_t<__facade::__nth_child_of_t<__decay_t<_Sender>, 1>>;
+    using __exit_t = exit_scope_sender_of_t<__scope_t, __env_t>;
 };
 
-template <typename...>
-using remove_set_value_t = ::STDEXEC::completion_signatures<>;
+template <class _Sender, class _Receiver>
+struct __state {
+    using __types_t = _within::__types<_Sender, env_of_t<_Receiver>>;
+    using __scope_t = __facade::__nth_child_of_t<_Sender, 0>;
+    using __body_t = __types_t::__body_t;
+    using __exit_t = __types_t::__exit_t;
+    using __enter_rcvr_t = __facade::__receiver_t<__algo, __facade::__child<0>, __state, _Sender, _Receiver>;
+    using __body_rcvr_t = __facade::__receiver_t<__algo, __body_op, __state, _Sender, _Receiver>;
+    using __exit_rcvr_t = __facade::__receiver_t<__algo, __exit_op, __state, _Sender, _Receiver>;
 
-template <typename Sender, typename Env>
-inline constexpr bool nothrow_connect_sender =
-    ::STDEXEC::__nothrow_connectable<Sender, ::STDEXEC::__receiver_archetype<Env>> &&
-    //  Because we move the sender out of storage so we can reuse it
-    std::is_nothrow_move_constructible_v<Sender>;
+    // Connecting the body can throw: then the exception is stored (and the scope exited)
+    // as if the body had sent it.
+    static constexpr bool __nothrow_connect_body = __nothrow_move_constructible<__body_t>
+                                                && __nothrow_connectable<__body_t, __body_rcvr_t>;
 
-template <typename Sender, typename Env>
-using completion_signatures_of_sender_t = ::STDEXEC::transform_completion_signatures<
-    ::STDEXEC::completion_signatures_of_t<Sender, Env>,
-    std::conditional_t<
-        nothrow_connect_sender<Sender, Env>,
-        ::STDEXEC::completion_signatures<>,
-        ::STDEXEC::completion_signatures<::STDEXEC::set_error_t(std::exception_ptr)>
-    >
->;
+    using __storage_t = storage_for_completion_signatures<__concat_completion_signatures_t<
+        __facade::__completions_of_t<__algo, __body_op, _Sender, _Receiver>,
+        __eptr_completion_unless_t<__mbool<__nothrow_connect_body>>
+    >>;
 
-template <typename Scope, typename... Env>
-using completion_signatures_of_scope_t = ::STDEXEC::transform_completion_signatures<
-    ::STDEXEC::completion_signatures_of_t<Scope, Env...>,
-    ::STDEXEC::completion_signatures<>,
-    remove_set_value_t
->;
+    // The operation which enters the scope, then the body's, and then the one which exits
+    // the scope. (A walk needs only the state's type, so it does not name them.)
+    struct __ops_lazy {
+        using __t = __variant<
+            connect_result_t<__scope_t, __enter_rcvr_t>,
+            connect_result_t<__body_t, __body_rcvr_t>,
+            connect_result_t<__exit_t, __exit_rcvr_t>
+        >;
+    };
 
-template <typename Sender, typename Env>
-using storage_for_completion_signatures_t =
-    ::exec::storage_for_completion_signatures<completion_signatures_of_sender_t<Sender, Env>>;
+    using __ops_t = __facade::__lazy_state_ops_t<_Receiver, __ops_lazy, __variant<__facade::__walk_op>>;
 
-template <typename Env>
-struct completions {
-    template <typename Scope, typename Sender>
-    using __f = ::STDEXEC::transform_completion_signatures<
-        typename storage_for_completion_signatures_t<std::remove_cvref_t<Sender>, Env>::completion_signatures,
-        completion_signatures_of_scope_t<Scope, Env>
-    >;
+    static consteval auto __walking() noexcept -> bool {
+        return __facade::__walking_receiver<_Receiver>;
+    }
+
+    static constexpr bool __nothrow_v = __nothrow_decay_copyable<__facade::__nth_child_of_t<_Sender, 1>>
+                                     && __nothrow_connectable<__scope_t, __enter_rcvr_t>;
+
+    constexpr explicit __state(_Sender&& __sndr, _Receiver&& __rcvr) noexcept(__nothrow_v)
+        : __rcvr_(static_cast<_Receiver&&>(__rcvr))
+        , __body_(__facade::__get_child<1>(static_cast<_Sender&&>(__sndr))) {
+        __facade::__emplace_state_op<_Receiver>(
+            __ops_, STDEXEC::connect, __facade::__get_child<0>(static_cast<_Sender&&>(__sndr)), __enter_rcvr_t{this});
+    }
+
+    STDEXEC_IMMOVABLE(__state);
+
+    _Receiver __rcvr_;
+    __body_t __body_;
+    std::optional<__exit_t> __exit_{};
+    __storage_t __storage_{};
+    __ops_t __ops_{__no_init};
 };
 
-template <typename Scope, typename Sender, typename Receiver>
-class state {
-    using env_type_ = ::STDEXEC::env_of_t<Receiver>;
+// within(scope, body): enters the scope, runs the body, stores its completion, exits the
+// scope (with the exit scope sender that entering it sent), and sends the stored
+// completion. If the scope cannot be entered, that completion is sent instead.
+struct __algo : __facade::__defaults {
+    // The type of the exit scope sender depends on the environment.
+    template <class _Sender>
+    static constexpr bool __depends_on_env = true;
 
-    struct receiver_base_ {
-        using receiver_concept = ::STDEXEC::receiver_t;
-        constexpr env_type_ get_env() const noexcept;
-        state& self_;
-    };
-
-    using exit_scope_sender_type_ = ::exec::exit_scope_sender_of_t<Scope, env_type_>;
-
-    struct enter_receiver_type_ : receiver_base_ {
-        using receiver_base_::self_;
-        constexpr void set_value(exit_scope_sender_type_) && noexcept;
-        template <typename... Args>
-        constexpr void set_error(Args&&...) && noexcept;
-        template <typename... Args>
-        constexpr void set_stopped(Args&&...) && noexcept;
-    };
-
-    using enter_operation_state_type_ = ::STDEXEC::connect_result_t<Scope, enter_receiver_type_>;
-
-    struct exit_receiver_type_ : receiver_base_ {
-        using receiver_base_::self_;
-        constexpr void set_value() && noexcept;
-    };
-
-    using exit_operation_state_type_ = ::STDEXEC::connect_result_t<exit_scope_sender_type_, exit_receiver_type_>;
-
-    struct receiver_type_ : receiver_base_ {
-        using receiver_base_::self_;
-        template <typename... Args>
-        constexpr void set_value(Args&&...) && noexcept;
-        template <typename... Args>
-        constexpr void set_error(Args&&...) && noexcept;
-        template <typename... Args>
-        constexpr void set_stopped(Args&&...) && noexcept;
-    };
-
-    using operation_state_type_ = ::STDEXEC::connect_result_t<Sender, receiver_type_>;
-    Receiver r_;
-    storage_for_completion_signatures_t<Sender, env_type_> storage_;
-
-    struct enter_state_type_ {
-        enter_operation_state_type_ op;
-        Sender s;
-    };
-
-    struct state_type_ {
-        operation_state_type_ op;
-        exit_scope_sender_type_ s;
-    };
-
-    std::variant<enter_state_type_, state_type_, exit_operation_state_type_> state_;
-
-    constexpr void exit_() noexcept {
-        const auto ptr = std::get_if<state_type_>(&state_);
-        auto sender = std::move(ptr->s);
-        auto&& op = state_.template emplace<exit_operation_state_type_>(::exec::elide(
-            [&]() noexcept { return ::STDEXEC::connect(std::move(sender), exit_receiver_type_{{*this}}); }));
-        ::STDEXEC::start(op);
-    }
-
-    template <typename... Args>
-    constexpr void complete_(Args&&... args) noexcept {
-        storage_.arrive((Args&&) args...);
-        exit_();
-    }
-
-    static constexpr bool nothrow_construct_connect_ = ::STDEXEC::__nothrow_connectable<Scope, enter_receiver_type_>;
-   public:
-    template <typename S>
-    explicit constexpr state(Scope&& scope, S&& sender, Receiver r)
-        noexcept(std::is_nothrow_constructible_v<Sender, S> && nothrow_construct_connect_)
-        : r_((Receiver&&) r)
-        , state_(std::in_place_type<enter_state_type_>, ::exec::elide([&]() noexcept(nothrow_construct_connect_) {
-                     return enter_state_type_{
-                         ::STDEXEC::connect((Scope&&) scope, enter_receiver_type_{{*this}}), (S&&) sender};
-                 })) {
-    }
-
-    template <typename Self>
-    explicit constexpr state(Self&& self, Receiver r) noexcept(
-        std::is_nothrow_constructible_v<Sender, decltype(::STDEXEC::__facade::__get_child<1>(std::declval<Self>()))>
-        && nothrow_construct_connect_)
-        : state(
-              ::STDEXEC::__facade::__get_child<0>((Self&&) self),
-              ::STDEXEC::__facade::__get_child<1>((Self&&) self),
-              (Receiver&&) r) {
-    }
-
-    constexpr void start() & noexcept {
-        const auto ptr = std::get_if<enter_state_type_>(&state_);
-        STDEXEC_ASSERT(ptr);
-        ::STDEXEC::start(ptr->op);
-    }
-};
-
-template <typename Scope, typename Sender, typename Receiver>
-constexpr auto state<Scope, Sender, Receiver>::receiver_base_::get_env() const noexcept -> env_type_ {
-    return ::STDEXEC::get_env(self_.r_);
-}
-
-template <typename Scope, typename Sender, typename Receiver>
-constexpr void
-    state<Scope, Sender, Receiver>::enter_receiver_type_::set_value(exit_scope_sender_type_ exit) && noexcept {
-    //  Because we're going to destroy the operation state and therefore
-    //  transitively *this
-    auto&& self = self_;
-    constexpr auto nothrow = nothrow_connect_sender<Sender, env_type_>;
-    const auto ptr = std::get_if<enter_state_type_>(&self.state_);
-    STDEXEC_ASSERT(ptr);
-    try {
-        auto sender = (Sender&&) ptr->s;
-        auto&& state = self.state_.template emplace<state_type_>(::exec::elide([&]() noexcept(nothrow) {
-            return state_type_{::STDEXEC::connect((Sender&&) sender, receiver_type_{{self}}), std::move(exit)};
-        }));
-        ::STDEXEC::start(state.op);
-    } catch (...) {
-        if constexpr (nothrow) {
-            STDEXEC_UNREACHABLE();
-        } else {
-            ::STDEXEC::set_error((Receiver&&) self.r_, std::current_exception());
-        }
-    }
-}
-
-template <typename Scope, typename Sender, typename Receiver>
-template <typename... Args>
-constexpr void state<Scope, Sender, Receiver>::enter_receiver_type_::set_error(Args&&... args) && noexcept {
-    ::STDEXEC::set_error((Receiver&&) self_.r_, (Args&&) args...);
-}
-
-template <typename Scope, typename Sender, typename Receiver>
-template <typename... Args>
-constexpr void state<Scope, Sender, Receiver>::enter_receiver_type_::set_stopped(Args&&... args) && noexcept {
-    ::STDEXEC::set_stopped((Receiver&&) self_.r_, (Args&&) args...);
-}
-
-template <typename Scope, typename Sender, typename Receiver>
-constexpr void state<Scope, Sender, Receiver>::exit_receiver_type_::set_value() && noexcept {
-    std::move(self_.storage_).complete((Receiver&&) self_.r_);
-}
-
-template <typename Scope, typename Sender, typename Receiver>
-template <typename... Args>
-constexpr void state<Scope, Sender, Receiver>::receiver_type_::set_value(Args&&... args) && noexcept {
-    self_.complete_(::STDEXEC::set_value, (Args&&) args...);
-}
-
-template <typename Scope, typename Sender, typename Receiver>
-template <typename... Args>
-constexpr void state<Scope, Sender, Receiver>::receiver_type_::set_error(Args&&... args) && noexcept {
-    self_.complete_(::STDEXEC::set_error, (Args&&) args...);
-}
-
-template <typename Scope, typename Sender, typename Receiver>
-template <typename... Args>
-constexpr void state<Scope, Sender, Receiver>::receiver_type_::set_stopped(Args&&... args) && noexcept {
-    self_.complete_(::STDEXEC::set_stopped, (Args&&) args...);
-}
-
-//  TODO: We should be able to get a better "message" than this
-struct FAILED_TO_FORM_COMPLETION_SIGNATURES { };
-
-template <typename Receiver>
-struct connect_result {
-    template <typename Scope, typename Sender>
-    using __f = state<Scope, std::remove_cvref_t<Sender>, Receiver>;
-};
-
-//  The operation state connects (and starts) the children itself, and the
-//  completion signatures and attributes are given rather than derived by the
-//  facade from effect tokens
-class impl : public ::STDEXEC::__facade::__defaults {
-    template <typename Sender, typename... Env>
-    using completions_ = ::STDEXEC::__children_of<Sender, completions<Env...>>;
-   public:
+    // The scope is connected in the state, and the body once the scope has been entered.
     static constexpr bool __connects_children = false;
 
-    template <typename Sender, typename... Env>
-    static consteval auto __get_completion_signatures() {
-        if constexpr (sizeof...(Env) == 0) {
-            return STDEXEC::__throw_dependent_sender_error<Sender>();
-        } else if constexpr (::STDEXEC::__minvocable_q<completions_, Sender, Env...>) {
-            return completions_<Sender, Env...>{};
+    // The body is connected as an rvalue (it is moved out of the state), and the sender
+    // which exits the scope is created at run time.
+    template <class _Sender, class... _Env>
+    STDEXEC_ATTRIBUTE(always_inline)
+    static constexpr auto __nested_sender(__body_op, _Sender const &, _Env const &...) noexcept
+        -> __mtype<typename __types<_Sender, _Env...>::__body_t> {
+        return {};
+    }
+
+    template <class _Sender, class... _Env>
+    STDEXEC_ATTRIBUTE(always_inline)
+    static constexpr auto __nested_sender(__exit_op, _Sender const &, _Env const &...) noexcept
+        -> __mtype<typename __types<_Sender, _Env...>::__exit_t> {
+        return {};
+    }
+
+    // (See __facade::__state_type_t.)
+    template <class _Sender, class _Receiver>
+    using __state_type = __state<_Sender, _Receiver>;
+
+    template <class _State, class _Children>
+    STDEXEC_ATTRIBUTE(always_inline)
+    static constexpr auto __start(_State& __state, _Children&) noexcept {
+        return __facade::__start_nested<__facade::__child<0>>(STDEXEC::__var::__get<0>(__state.__ops_));
+    }
+
+    // The scope was entered: keep the sender which exits it, and run the body.
+    template <class _State, class _Exit>
+    static constexpr auto __complete(__facade::__child<0>, _State& __state, set_value_t, _Exit&& __exit) noexcept {
+        using __body_started_t = __facade::__effects<__facade::__starts<__body_op>>;
+        using __exit_started_t = __facade::__effects<__facade::__starts<__exit_op>>;
+        if constexpr (_State::__walking()) {
+            if constexpr (_State::__nothrow_connect_body)
+                return __body_started_t();
+            else
+                return __facade::__union_t<__body_started_t, __exit_started_t>();
         } else {
-            return ::STDEXEC::__throw_compile_time_error<
-                FAILED_TO_FORM_COMPLETION_SIGNATURES,
-                ::STDEXEC::_WITH_SENDER_(Sender)
-            >();
+            // (The exit scope sender is kept before the operation which sent it is destroyed.)
+            __state.__exit_.emplace(static_cast<_Exit&&>(__exit));
+            auto __start_body = [&]() {
+                auto& __op = __state.__ops_.__emplace_from(
+                    STDEXEC::connect,
+                    static_cast<typename _State::__body_t&&>(__state.__body_),
+                    typename _State::__body_rcvr_t{&__state});
+                return __facade::__start_nested<__body_op>(__op);
+            };
+
+            if constexpr (_State::__nothrow_connect_body) {
+                return __start_body();
+            } else {
+                using __result_t =
+                    __facade::__union_t<decltype(__start_body()), decltype(__algo::__start_exit(__state))>;
+                STDEXEC_TRY {
+                    return __result_t(__start_body());
+                }
+                STDEXEC_CATCH_ALL {
+                    __state.__storage_.arrive(set_error, std::current_exception());
+                    return __result_t(__algo::__start_exit(__state));
+                }
+            }
         }
     }
 
-    template <typename Sender>
-    static constexpr ::STDEXEC::env<> __get_attrs(const Sender&) noexcept {
-        return {};
+    // The scope could not be entered.
+    template <class _State, class _Tag, class... _Args>
+    static constexpr auto __complete(__facade::__child<0>, _State& __state, _Tag __tag, _Args&&... __args) noexcept {
+        return __facade::__send(__state.__rcvr_, __tag, static_cast<_Args&&>(__args)...);
     }
 
-    template <typename Sender, typename Receiver>
-    using __state_type = ::STDEXEC::__children_of<Sender, connect_result<Receiver>>;
+    // The body completed: store its completion, and exit the scope.
+    template <class _State, class _Tag, class... _Args>
+    static constexpr auto __complete(__body_op, _State& __state, _Tag __tag, _Args&&... __args) noexcept {
+        if constexpr (_State::__walking()) {
+            return __facade::__effects<__facade::__starts<__exit_op>>();
+        } else {
+            __state.__storage_.arrive(__tag, static_cast<_Args&&>(__args)...);
+            return __algo::__start_exit(__state);
+        }
+    }
 
-    template <typename State, typename Children>
-    static constexpr ::STDEXEC::__facade::__effects<> __start(State& state, Children&) noexcept {
-        state.start();
-        return {};
+    // The scope was exited: send the body's completion.
+    template <class _State>
+    static constexpr auto __complete(__exit_op, _State& __state, set_value_t) noexcept {
+        return std::move(__state.__storage_).complete(__state.__rcvr_);
+    }
+
+   private:
+    // (This destroys the body's operation, whose completion is stored.)
+    template <class _State>
+    static constexpr auto __start_exit(_State& __state) noexcept {
+        auto& __op = __state.__ops_.__emplace_from(
+            STDEXEC::connect,
+            static_cast<typename _State::__exit_t&&>(*__state.__exit_),
+            typename _State::__exit_rcvr_t{&__state});
+        return __facade::__start_nested<__exit_op>(__op);
+    }
+};
+} // namespace _within
+
+struct within_t {
+    template <enter_scope_sender _Scope, STDEXEC::sender _Sender>
+    constexpr STDEXEC::sender auto operator()(_Scope&& __scope, _Sender&& __sndr) const
+        noexcept(STDEXEC::__nothrow_decay_copyable<_Scope> && STDEXEC::__nothrow_decay_copyable<_Sender>) {
+        return STDEXEC::__facade::__sender{
+            within_t(), STDEXEC::__(), static_cast<_Scope&&>(__scope), static_cast<_Sender&&>(__sndr)};
     }
 };
 
-} // namespace detail::within
-
-using within_t = detail::within::t;
-inline constexpr within_t within;
-
+inline constexpr within_t within{};
 } // namespace experimental::execution
 
+namespace exec = experimental::execution;
+
 namespace STDEXEC {
-
 template <>
-struct __facade::__algorithm<::exec::within_t> : ::exec::detail::within::impl { };
-
+struct __facade::__algorithm<exec::within_t> : exec::_within::__algo { };
 } // namespace STDEXEC
+
+#include "stdexec/__detail/__epilogue.hpp"
 
 // NOLINTEND
