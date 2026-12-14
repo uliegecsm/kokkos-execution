@@ -18,3 +18,4 @@ add_one_basic_test(NAME transform_sender ADDITIONAL_LINK_LIBRARIES Kokkos::Execu
 add_one_basic_test(NAME tuple ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME upon_stopped ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME when_all ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
+add_one_basic_test(NAME within ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
