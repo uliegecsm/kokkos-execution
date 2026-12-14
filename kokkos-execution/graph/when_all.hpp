@@ -76,7 +76,7 @@ struct WhenAllOpState
 
     //! Determine if at least one child operation state will add a node.
     static constexpr bool at_least_one_child_adds_a_node = stdexec::__mapply<
-        stdexec::__many_of<stdexec::__q<Impl::queryable_for<get_node_t>::type>>,
+        stdexec::__many_of<stdexec::__qi<Impl::queryable_for<get_node_t>::type>>,
         children_op_states_t
     >::value;
 
@@ -319,13 +319,13 @@ struct RemainsOnGraphFor<OpState, Exec> {
     using RemainsOnGraphForChild = RemainsOnGraphFor<ChildOpState, Exec>;
 
     static constexpr bool value = stdexec::__mapply<
-        stdexec::__mall_of<stdexec::__q<RemainsOnGraphForChild>>,
+        stdexec::__mall_of<stdexec::__qi<RemainsOnGraphForChild>>,
         typename OpState::children_op_states_t
     >::value;
 
     static constexpr auto diagnose() noexcept {
         using children_t = stdexec::__mapply<
-            stdexec::__mtransform<stdexec::__q<RemainsOnGraphForChild>, stdexec::__q<Impl::diagnose_t>>,
+            stdexec::__mtransform<stdexec::__qi<RemainsOnGraphForChild>, stdexec::__q<Impl::diagnose_t>>,
             typename OpState::children_op_states_t
         >;
 

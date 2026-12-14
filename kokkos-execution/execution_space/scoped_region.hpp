@@ -55,7 +55,7 @@ struct RegionReceiver {
             Kokkos::Profiling::popRegion();
         }
 
-        std::invoke(tag, std::move(rcvr), std::forward<Args>(args)...);
+        tag(std::move(rcvr), std::forward<Args>(args)...);
     }
 
     void set_value() && noexcept {
