@@ -1,5 +1,6 @@
 add_one_basic_test(NAME bulk ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME closure ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
+add_one_basic_test(NAME completion_attributes ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME completion_behavior ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME completion_signatures ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)
 add_one_basic_test(NAME continues_on ADDITIONAL_LINK_LIBRARIES Kokkos::Execution)

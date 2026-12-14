@@ -8,6 +8,7 @@
 
 namespace Tests::Utils::Schedulers {
 
+//! See also https://github.com/NVIDIA/stdexec/blob/722c7859f10612b402578dd35f9ae8dcbe3b4569/test/test_common/schedulers.hpp#L230.
 template <typename Domain>
 struct BasicInlineScheduler {
     using scheduler_concept = stdexec::scheduler_tag;
