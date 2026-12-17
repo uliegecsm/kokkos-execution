@@ -10,12 +10,12 @@ import kokkos.core;
 
 namespace Tests::Utils::Functors {
 
-template <typename ViewType, typename ViewType::non_const_value_type... Values>
+template <typename ViewType, typename ViewType::value_type... Values>
 struct SetViewValues {
-    static_assert(ViewType::rank == 1, "SetViewValues only supports rank-1 views.");
+    static_assert(ViewType::rank() == 1, "SetViewValues only supports rank-1 views.");
     static_assert(sizeof...(Values) > 0, "SetViewValues needs at least one value.");
 
-    using value_type = typename ViewType::non_const_value_type;
+    using value_type = typename ViewType::value_type;
 
 #if !defined(KOKKOS_COMPILER_NVCC)
     static constexpr
@@ -25,8 +25,12 @@ struct SetViewValues {
     ViewType data;
 
     template <std::integral T>
-    KOKKOS_FUNCTION void operator()(const T index) const {
-        data(index) = values[index];
+    KOKKOS_FUNCTION void operator()(const T index) const noexcept {
+        if constexpr (Kokkos::is_view_v<ViewType>) {
+            data(index) = values[index];
+        } else {
+            data[index] = values[index];
+        }
     }
 };
 
