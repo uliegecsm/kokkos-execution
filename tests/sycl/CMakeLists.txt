@@ -1,0 +1,1 @@
+add_one_basic_test(NAME forward_progress_guarantee ADDITIONAL_LINK_LIBRARIES Kokkos::kokkoscore)

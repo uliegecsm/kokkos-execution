@@ -158,6 +158,7 @@ target_sources(
             kokkos-execution/impl/fixed_string.hpp
             kokkos-execution/impl/get_exec.hpp
             kokkos-execution/impl/event.hpp
+            kokkos-execution/impl/forward_progress_guarantee.hpp
             kokkos-execution/impl/HIP/dependency.hpp
             kokkos-execution/impl/HIP/event.hpp
             kokkos-execution/impl/HPX/dependency.hpp
