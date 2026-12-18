@@ -13,7 +13,6 @@ import kokkos.core;
 #include "kokkos-execution/execution_space/bulk.hpp"
 #include "kokkos-execution/execution_space/continues_on.hpp"
 #include "kokkos-execution/execution_space/domain.hpp"
-#include "kokkos-execution/execution_space/env.hpp"
 #include "kokkos-execution/execution_space/parallel_for.hpp"
 #include "kokkos-execution/execution_space/parallel_reduce.hpp"
 #include "kokkos-execution/execution_space/schedule_from.hpp"
@@ -21,6 +20,7 @@ import kokkos.core;
 #include "kokkos-execution/execution_space/sync_wait.hpp"
 #include "kokkos-execution/execution_space/then.hpp"
 #include "kokkos-execution/execution_space/when_all.hpp"
+#include "kokkos-execution/impl/join_env_with_exec.hpp"
 #include "kokkos-execution/impl/schedulers.hpp"
 #include "kokkos-execution/impl/state.hpp"
 
