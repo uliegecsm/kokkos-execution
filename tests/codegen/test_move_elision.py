@@ -4,6 +4,29 @@ Check, in object files, whether the moves implied by the composition of senders 
 ``test_move_elision.cpp`` explains what is composed, and why this can only be seen in an object file. It is compiled
 here for one length of the composition after the other, with the command of the build system. The length of
 a composition is the number of sender adaptors that it chains.
+
+/**
+ * @addtogroup unittests
+ *
+ * Moves implied by the composition of senders are optimized away
+ * ---------------------------------------------------------------
+ *
+ * Composing a chain of @c N sender adaptors performs @c N(N+3)/2 moves of functors.
+ *
+ * For a functor whose members are @c Kokkos::View, a move has no side effect. It leaves the moved-from view
+ * untracked, hence the destructor of a moved-from view does not decrement any reference count.
+ * In an optimized build, all these moves and destructors are thus expected to boil down to
+ * initializing the result from the functors that were passed in.
+ *
+ * This cannot be observed at run time, so this file is only compiled, for a given @c COMPOSITION_LENGTH.
+ * The test then looks at the object file. In the function below, every @c Kokkos::View destructor is the one
+ * of a moved-from view. Every functor comes from the caller, and every functor that is alive at the end
+ * is returned to the caller. If the object file still references the function
+ * that decrements the reference count of an allocation, then the compiler lost track of some moved-from object.
+ *
+ * The tests can be found in @ref tests/codegen/test_move_elision.cpp, and in @ref tests/codegen/test_move_elision.py
+ * which compiles it for one length after the other.
+ */
 """
 
 import collections.abc
@@ -19,132 +42,13 @@ import shlex
 import subprocess
 import typing
 
-import cmake_file_api.kinds
-import cmake_file_api.kinds.toolchains.v1
-import cmake_file_api.reply.v1
 import cxxfilt
 import elftools.elf.elffile
 import elftools.elf.sections
-import ijson
 import pytest
 import regex
 
-# ADD PYTLINT/RUFF/... and others to the pre-commit!
-
-CacheDict: typing.TypeAlias = dict[str, dict[str, typing.Any]]
-"""
-The CMake cache is a nested dictionary.
-
-References:
-
-* https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html#object-kind-cache
-"""
-
-ToolchainDict: typing.TypeAlias = dict[str, dict[str, typing.Any]]
-"""
-The CMake toolchain is a nested dictionary.
-
-References:
-
-* https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html#object-kind-toolchains
-"""
-
-CodemodelDict: typing.TypeAlias = dict[str, str | list[typing.Any]]
-"""
-The CMake code model is a dictionary.
-
-References:
-
-* https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html#object-kind-codemodel
-"""
-
-TargetDict: typing.TypeAlias = dict[str, typing.Any]
-"""
-The CMake target is a dictionary.
-
-References:
-
-* https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html#codemodel-version-2-target-object
-"""
-
-class FileAPI:
-    """
-    Retrieve information about the CMake buildsystem.
-
-    References:
-
-    * https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html
-    * https://github.com/madebr/python-cmake-file-api.
-    """
-    CACHE_VERSION = 2
-    TOOLCHAINS_VERSION = 1
-    CODEMODEL_VERSION = 2
-
-    def __init__(self, cmake_build_directory: pathlib.Path) -> None:
-        self.reader = cmake_file_api.reply.v1.api.CMakeFileApiV1(build_path=cmake_build_directory)
-        self.cmake_reply_path = cmake_build_directory / '.cmake' / 'api' / 'v1' / 'reply'
-
-    @functools.cached_property
-    def cache(self) -> CacheDict:
-        """
-        Retrieve the CMake cache.
-        """
-        cache_json = self.cmake_reply_path / self.reader.index().reply.stateless[cmake_file_api.kinds.kind.ObjectKind.CACHE, self.CACHE_VERSION].jsonFile
-
-        with cache_json.open('rb') as file:
-            entries = ijson.items(file, 'entries.item')
-            return {
-                entry['name']: {k: v for k, v in entry.items() if k != 'name'}
-                for entry in entries
-            }
-
-    @functools.cached_property
-    def toolchains(self) -> ToolchainDict:
-        """
-        Retrieve the toolchains information.
-        """
-        toolchains_json = self.cmake_reply_path / self.reader.index().reply.stateless[cmake_file_api.kinds.kind.ObjectKind.TOOLCHAINS, self.TOOLCHAINS_VERSION].jsonFile
-
-        with toolchains_json.open('rb') as file:
-            toolchains = ijson.items(file, 'toolchains.item')
-            return {
-                toolchain['language']: {k: v for k, v in toolchain.items() if k != 'language'}
-                for toolchain in toolchains
-            }
-
-    @functools.cached_property
-    def codemodel_configuration(self) -> CodemodelDict:
-        """
-        Retrieve the codemodel information, and extract the information available for the build configuration.
-
-        This function assumes that there is only a single build configuration.
-        """
-        codemodel_json = self.cmake_reply_path / self.reader.index().reply.stateless[cmake_file_api.kinds.kind.ObjectKind.CODEMODEL, self.CODEMODEL_VERSION].jsonFile
-
-        with codemodel_json.open('rb') as file:
-            configurations = list(ijson.items(file, 'configurations.item'))
-
-        assert len(configurations) == 1, "Handling of multiple CMake configurations not implemented."
-
-        return configurations[0]
-
-    @functools.lru_cache(maxsize=128) # ruff:ignore[cached-instance-method]
-    def target(self, name: str) -> TargetDict:
-        """
-        Retrieve the information available for the target `name`.
-        """
-        for target in typing.cast(list[typing.Any], self.codemodel_configuration['targets']):
-            if target['name'] == name:
-                with (self.cmake_reply_path / target['jsonFile']).open() as file:
-                    return json.load(file)
-        raise ValueError(f'Target {name!r} not found.')
-
-    @functools.lru_cache(maxsize=128) # ruff:ignore[cached-instance-method]
-    def compiler(self, toolchain: str) -> cmake_file_api.kinds.toolchains.v1.CMakeToolchainCompiler:
-        """
-        Retrieve the compiler for a given toolchain.
-        """
-        return cmake_file_api.kinds.toolchains.v1.CMakeToolchainCompiler.from_dict(self.toolchains[toolchain]['compiler'])
+from tests.utils.cmake import FileAPI
 
 LENGTH_MACRO: typing.Final[str] = 'COMPOSITION_LENGTH'
 """
@@ -396,31 +300,36 @@ class Composition:
 
         compiler = cmake_file_api.toolchains['CXX']['compiler']
 
-        self.compiler_id: str = compiler['id']
-        self.build_type: str = cmake_file_api.cache['CMAKE_BUILD_TYPE']['value']
+        self.compiler_id: typing.Final[str] = compiler['id']
+        self.build_type: typing.Final[str] = cmake_file_api.cache['CMAKE_BUILD_TYPE']['value']
 
         logging.info(f'CXX compiler is {self.compiler_id} {compiler["version"]} ({compiler["path"]}).')
 
         # The file API gives the object file relative to the top of the build tree. The compile commands give it either
         # like that or as an absolute path, depending on the generator.
+        assert len(cmake_file_api.target(name=target)['artifacts']) == 1
+
         artifacts = {
             os.path.normpath(build / artifact['path']) for artifact in cmake_file_api.target(name=target)['artifacts']
         }
+        logging.info(f'Artifacts are {artifacts!r}.')
 
         commands = [command for command in compile_commands if os.path.normpath(build / command['output']) in artifacts]
 
         assert len(commands) == 1, f'Expecting one compile command for target {target!r} but found {len(commands)}.'
+        logging.info(f'Command is {commands[0]["command"]!r}.')
 
-        self.directory = commands[0]['directory']
+        self.directory: typing.Final[str] = commands[0]['directory']
+        logging.info(f'Directory is {self.directory!r}.')
 
         # The compile commands do not include the launcher.
         launcher = cmake_file_api.cache.get('CMAKE_CXX_COMPILER_LAUNCHER', {}).get('value', '')
 
-        self.command: list[str] = [
+        self.command: typing.Final[set[str]] = (
             *(x for x in launcher.split(';') if x),
             *self.strip(shlex.split(s=commands[0]['command'])),
             *INLINING_REMARKS.get(self.compiler_id, ()),
-        ]
+        )
 
         logging.info(
             f'A composition of length <n> is compiled in {self.directory} with:'
@@ -460,7 +369,7 @@ class Composition:
     @property
     def sanitizes_addresses(self) -> bool:
         """
-        Whether the object files are instrumented by AddressSanitizer.
+        Whether the object files are instrumented by `AddressSanitizer`.
         """
         return any(x.startswith('-fsanitize=') and 'address' in x for x in self.command)
 

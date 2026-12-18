@@ -295,7 +295,7 @@ if(KokkosExecution_ENABLE_TESTS)
   include(cmake/functions/environment.cmake)
 
   # Ask CMake to dump file-based detailed information about the build system. See also
-  # https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html. Note that this requires CMake 3.27 or newer.
+  # https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html.
   cmake_file_api(
     QUERY
     API_VERSION

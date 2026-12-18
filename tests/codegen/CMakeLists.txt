@@ -19,6 +19,7 @@ if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
                                      ${CMAKE_CURRENT_SOURCE_DIR}/test_move_elision.py
   )
 
+  test_environment(${TEST_NAME} PYTHONPATH path_list_prepend ${CMAKE_SOURCE_DIR})
   test_environment(${TEST_NAME} CMAKE_BINARY_DIR set ${CMAKE_BINARY_DIR})
   test_environment(${TEST_NAME} CMAKE_CURRENT_BINARY_DIR set ${CMAKE_CURRENT_BINARY_DIR})
   test_environment(${TEST_NAME} TARGET_NAME set ${TEST_NAME})
