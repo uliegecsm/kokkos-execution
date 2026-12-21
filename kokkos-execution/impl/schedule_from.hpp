@@ -1,6 +1,7 @@
 #ifndef KOKKOS_EXECUTION_IMPL_SCHEDULE_FROM_HPP
 #define KOKKOS_EXECUTION_IMPL_SCHEDULE_FROM_HPP
 
+#include "kokkos-execution/impl/join_env_with_exec.hpp"
 #include "kokkos-execution/impl/submitted.hpp"
 
 namespace Kokkos::Execution::Impl::ScheduleFrom {
@@ -14,6 +15,16 @@ using completion_signal_policy_t = std::conditional_t<
     Impl::SubmittedPolicy::OrderOnExec,
     Impl::SyncPolicy::InlineFenceExec
 >;
+
+template <typename ParentOp, typename Env>
+struct Receiver : public Impl::Receiver<ParentOp, Env> {
+    using exec_env_policy_t = typename ParentOp::exec_env_policy_t;
+
+    [[nodiscard]]
+    constexpr auto get_env() const noexcept -> Impl::extend_env_with_exec_t<exec_env_policy_t, Env> {
+        return Impl::extend_env_with_exec<exec_env_policy_t>(stdexec::get_env(*this->parent_op));
+    }
+};
 
 } // namespace Kokkos::Execution::Impl::ScheduleFrom
 

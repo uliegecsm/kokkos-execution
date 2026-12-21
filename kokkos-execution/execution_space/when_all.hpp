@@ -3,8 +3,8 @@
 
 #include "kokkos-execution/execution_space/execution_space_fwd.hpp"
 
-#include "kokkos-execution/execution_space/env.hpp"
 #include "kokkos-execution/impl/get_exec.hpp"
+#include "kokkos-execution/impl/join_env_with_exec.hpp"
 #include "kokkos-execution/stdexec.hpp"
 
 namespace Kokkos::Execution::ExecutionSpaceImpl {
@@ -44,9 +44,9 @@ struct when_all_algo : stdexec::__when_all::__algo {
     //! Extend the environment returned by @p make_env with the execution space of @p env, if it has one.
     template <typename Env, typename MakeEnv>
     static constexpr auto extend(const Env& env, MakeEnv&& make_env) noexcept -> decltype(auto) {
-        if constexpr (std::same_as<extend_env_with_exec_policy_t<Env>, WithExecEnvPolicy>) {
+        if constexpr (std::same_as<Impl::extend_env_with_exec_policy_t<Env>, Impl::WithExecEnvPolicy>) {
             const auto& exec = Impl::get_exec(env).get();
-            return join_env_with_exec(std::forward<MakeEnv>(make_env)(), exec);
+            return Impl::join_env_with_exec(std::forward<MakeEnv>(make_env)(), exec);
         } else {
             return std::forward<MakeEnv>(make_env)();
         }

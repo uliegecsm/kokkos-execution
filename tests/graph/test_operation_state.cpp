@@ -214,7 +214,8 @@ TEST_F(TEST_CATEGORY(OpStateTest), remains_on_graph_for_dependent_sender_partly_
 }
 
 /**
- * @test Check @ref Kokkos::Execution::GraphImpl::connect_result_remains_on_graph_for for a non-dependent sender on @ref Kokkos::Execution::GraphImpl::Domain with @c stdexec::continues_on.
+ * @test Check @ref Kokkos::Execution::GraphImpl::connect_result_remains_on_graph_for
+ *       for a dependent sender on @ref Kokkos::Execution::GraphImpl::Domain with @c stdexec::continues_on.
  *
  * @bug It should not create two graphs.
  */
@@ -225,6 +226,8 @@ TEST_F(TEST_CATEGORY(OpStateTest), remains_on_graph_for_non_dependent_sender_wit
                               | stdexec::continues_on(gctx.get_scheduler()) | stdexec::then(noop_t{});
 
     using sndr_t = decltype(sndr);
+    static_assert(stdexec::dependent_sender<sndr_t>);
+
     using op_state_t = stdexec::connect_result_t<sndr_t, sync_wait_rcvr_t>;
 
     static_assert(Kokkos::Execution::GraphImpl::graph_operation_state_for<op_state_t, TEST_EXECUTION_SPACE>);
