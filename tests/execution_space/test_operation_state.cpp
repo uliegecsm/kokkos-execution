@@ -10,6 +10,7 @@
 #include "tests/utils/execution_space_context.hpp"
 #include "tests/utils/functors/labeled.hpp"
 #include "tests/utils/functors/sum_indices.hpp"
+#include "tests/utils/schedulers/basic_inline_scheduler.hpp"
 #include "tests/utils/sink_receiver.hpp"
 #include "tests/utils/stdexec.hpp"
 #include "tests/utils/sync_wait.hpp"
@@ -443,7 +444,14 @@ struct StartingDomain : public stdexec::default_domain {
 TEST_F(OpStateTest, op_state_flattened_from_two_with_starting_domain_transform) {
     const Kokkos::utils::tests::scoped::callbacks::Manager manager{};
 
-    using recorder_listener_t = RecorderListener<ProfileEvent>;
+    using recorder_listener_t = RecorderListener<
+        BeginFenceEvent,
+        BeginParallelForEvent,
+        ProfileEvent,
+        Kokkos::Execution::Impl::RecordEvent,
+        Kokkos::Execution::Impl::WaitEvent
+    >;
+    using variant_t = typename recorder_listener_t::event_variant_t;
 
     constexpr size_t size = 10;
 
@@ -453,6 +461,13 @@ TEST_F(OpStateTest, op_state_flattened_from_two_with_starting_domain_transform) 
 
     using functor_t = Tests::Utils::Functors::SumIndices<view_s_t>;
 
+    /// Since https://github.com/NVIDIA/stdexec/pull/2664, an environment that names a domain must also name a start
+    /// scheduler in that same domain.
+    const auto in_starting_domain = stdexec::env{
+        stdexec::prop{stdexec::get_start_scheduler, Tests::Utils::Schedulers::BasicInlineScheduler<StartingDomain>{}},
+        stdexec::prop{         stdexec::get_domain,                                                 StartingDomain{}}
+    };
+
     auto sndr = stdexec::write_env(
         Kokkos::Execution::parallel_for(
             Kokkos::Execution::parallel_for(
@@ -460,17 +475,36 @@ TEST_F(OpStateTest, op_state_flattened_from_two_with_starting_domain_transform) 
             "hello again from pfor",
             size,
             functor_t{.data = witness}),
-        stdexec::prop{stdexec::get_domain, StartingDomain{}});
+        in_starting_domain);
 
     // clang-format off
-    ASSERT_THAT(
-        Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr)),
-        testing::Contains(AProfileEventWithName(
-                              testing::StartsWith(
-                                  "StartingDomain::transform_sender: stdexec::start_t, "
-                                  "Kokkos::Execution::ExecutionSpaceImpl::ParallelForSender")))
-            .Times(2));
+    const auto mark_event_matcher = AProfileEventWithName(
+        testing::StartsWith(
+            "StartingDomain::transform_sender: stdexec::start_t, "
+            "Kokkos::Execution::ExecutionSpaceImpl::ParallelForSender"));
     // clang-format on
+
+    const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(std::move(sndr));
+
+    ASSERT_THAT(recorded_events, ([&]() FIX_NVCC_LAMBDA_RETURN_TYPE(recorded_events) {
+                    if constexpr (Kokkos::Execution::Impl::has_non_blocking_dispatch<TEST_EXECUTION_SPACE>) {
+                        const auto [record, wait] = matchers_for_paired_record_and_wait(exec);
+                        return ContainsInOrder<variant_t>(
+                            mark_event_matcher,
+                            mark_event_matcher,
+                            MATCHER_FOR_BEGIN_PFOR(exec, "hello from pfor"),
+                            MATCHER_FOR_BEGIN_PFOR(exec, "hello again from pfor"),
+                            record,
+                            wait);
+                    } else {
+                        return ContainsInOrder<variant_t>(
+                            mark_event_matcher,
+                            mark_event_matcher,
+                            MATCHER_FOR_BEGIN_PFOR(exec, "hello from pfor"),
+                            MATCHER_FOR_BEGIN_PFOR(exec, "hello again from pfor"),
+                            MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "after dispatch")));
+                    }
+                }()));
 
     ASSERT_EQ(witness(), 2 * (size / 2 * (size - 1)));
 }

@@ -20,7 +20,7 @@
 
 namespace Tests {
 
-//! @test Use @c stdexec::__facade::__events_t, which uses @c stdexec::__facade::__walk, on a sender of @c stdexec::then.
+//! @test Use @c stdexec::__facade::__events_of, which uses @c stdexec::__facade::__walk, on a sender of @c stdexec::then.
 consteval bool test_then_walk() {
     using sndr_t =
         decltype(stdexec::just(int(42)) | stdexec::then([](const int) noexcept { return 42.; }) | stdexec::then([](const double) {
@@ -32,11 +32,11 @@ consteval bool test_then_walk() {
 
     using algorithm_t = stdexec::__facade::__algorithm<typename base_t::__tag_t>;
 
-    using events_t = stdexec::__facade::__events_t<algorithm_t, base_t>;
+    using events_t = decltype(stdexec::__facade::__events_of<stdexec::__facade::__ctx<algorithm_t, base_t>>());
 
     static_assert(std::same_as<
                   events_t,
-                  stdexec::__mlist<
+                  stdexec::__facade::__events<
                       stdexec::__facade::__walk_event<
                           stdexec::set_value_t(char),
                           stdexec::__facade::__via<
@@ -66,7 +66,8 @@ consteval bool test_let_value_walk() {
     using sndr_t = decltype(stdexec::just(42) | stdexec::let_value([](int&) noexcept { return stdexec::just('x'); }));
     using base_t = stdexec::__facade::__facade_sender_t<sndr_t>;
     using algorithm_t = stdexec::__facade::__algorithm<stdexec::let_value_t>;
-    using events_t = stdexec::__facade::__events_t<algorithm_t, base_t, stdexec::env<>>;
+    using events_t =
+        decltype(stdexec::__facade::__events_of<stdexec::__facade::__ctx<algorithm_t, base_t, stdexec::env<>>>());
 
     using expt_events_t = stdexec::__facade::__walk_event<
         stdexec::set_value_t(char),
@@ -77,7 +78,7 @@ consteval bool test_let_value_walk() {
         >
     >;
 
-    static_assert(std::same_as<events_t, stdexec::__mlist<expt_events_t>>);
+    static_assert(std::same_as<events_t, stdexec::__facade::__events<expt_events_t>>);
 
     return true;
 }
