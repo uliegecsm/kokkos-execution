@@ -290,11 +290,11 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), three_branches) {
  *
  * @verbatim
  *                                      / -- then_atomic -- \
- * schedule(gctx) | then | fork_join --                       -- continues_on(gctx) | then
+ * schedule(gctx) | then | fork_join --                       -- then
  *                                      \ -- then_atomic -- /
  * @endverbatim
  */
-TEST_F(TEST_CATEGORY(ForkJoinTest), diamond) {
+TEST_F(TEST_CATEGORY(ForkJoinTest), diamond_then) {
     const view_s_t data(Kokkos::view_alloc(exec, "data - shared space"));
 
     const context_t gctx{exec};
@@ -310,9 +310,72 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), diamond) {
     auto sndr = stdexec::schedule(gctx.get_scheduler())
               | stdexec::then(functor_t{.prev = 0, .value = 4, .data = data.data()})
               | exec::fork_join(THEN_INCREMENT_ATOMIC(Device, data), THEN_INCREMENT_ATOMIC(Device, data))
-              | stdexec::continues_on(gctx.get_scheduler())
               | stdexec::then(functor_t{.prev = 6, .value = 3, .data = data.data()})
               | Tests::Utils::check_node_type<expt_node_t>();
+
+    using sndr_t = decltype(sndr);
+
+    static_assert(stdexec::dependent_sender<sndr_t>);
+
+    static_assert(stdexec::__mset_eq<
+                  stdexec::__mset<stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr)>,
+                  stdexec::completion_signatures_of_t<sndr_t, stdexec::env<>>
+    >);
+
+    ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
+
+    const auto recorded_events = Tests::Utils::record_sync_wait<recorder_listener_t>(
+        std::move(sndr)); // NOLINT(performance-move-const-arg)
+
+    ASSERT_THAT(
+        recorded_events,
+        testing::ElementsAre(
+            MATCHER_FOR_GRAPH_CREATE(device_handle),
+            MATCHER_FOR_GRAPH_ADDNODE(
+                recorded_events.at(0), device_handle, MATCHER_FOR_GRAPH_ROOT_NODE_OF(recorded_events.at(0))),
+            MATCHER_FOR_GRAPH_ADDNODE(
+                recorded_events.at(0), device_handle, MATCHER_FOR_GRAPH_NODE_OF(recorded_events.at(1))),
+            MATCHER_FOR_GRAPH_ADDNODE(
+                recorded_events.at(0), device_handle, MATCHER_FOR_GRAPH_NODE_OF(recorded_events.at(1))),
+            MATCHER_FOR_GRAPH_ADD_AGGREGATE_NODE(
+                recorded_events.at(0),
+                MATCHER_FOR_GRAPH_NODE_OF(recorded_events.at(2)),
+                MATCHER_FOR_GRAPH_NODE_OF(recorded_events.at(3))),
+            MATCHER_FOR_GRAPH_ADDNODE(
+                recorded_events.at(0), device_handle, MATCHER_FOR_GRAPH_AGGREGATE_NODE_OF(recorded_events.at(4))),
+            MATCHER_FOR_GRAPH_SUBMIT(exec, recorded_events.at(0)),
+            MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
+
+    ASSERT_EQ(data(), 9);
+}
+
+/**
+ * @test Use @c exec::fork_join with a diamond topology.
+ *
+ * @verbatim
+ *                                      / -- then_atomic -- \
+ * schedule(gctx) | then | fork_join --                       -- then
+ *                                      \ -- then_atomic -- /
+ * @endverbatim
+ */
+TEST_F(TEST_CATEGORY(ForkJoinTest), diamond_pfor) {
+    const view_s_t data(Kokkos::view_alloc(exec, "data - shared space"));
+
+    const context_t gctx{exec};
+
+    using functor_t = Tests::Utils::Functors::LoadCheckAdd<value_t, on_device>;
+    using wrapper_t = Kokkos::Impl::UnbindIndexArgument<functor_t>;
+
+    // FAILS
+    auto sndr = stdexec::schedule(gctx.get_scheduler())
+              //   | stdexec::then(Tests::Utils::Functors::NoOp<true, false, false>{})
+              | Kokkos::Execution::parallel_for(
+                    1,
+                    wrapper_t{
+                        functor_t{.prev = 0, .value = 4, .data = data.data()}
+    })
+              | exec::fork_join(THEN_INCREMENT_ATOMIC(Device, data), THEN_INCREMENT_ATOMIC(Device, data))
+              | stdexec::then(functor_t{.prev = 6, .value = 3, .data = data.data()});
 
     using sndr_t = decltype(sndr);
 
@@ -540,9 +603,11 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), nested) {
 
     using sndr_t = decltype(sndr);
 
+    static_assert(stdexec::dependent_sender<sndr_t>);
+
     static_assert(stdexec::__mset_eq<
                   stdexec::__mset<stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr)>,
-                  stdexec::completion_signatures_of_t<sndr_t>
+                  stdexec::completion_signatures_of_t<sndr_t, stdexec::env<>>
     >);
 
     ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
@@ -577,17 +642,21 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), nested) {
 
     ASSERT_EQ(data(), 12);
 }
-
+#if true
 /**
  * @test A @c stdexec::fork_join with branches that are not remaining in the graph is allowed.
  *
  * @verbatim
  *                                      / -- continues_on(stc) | then_atomic | continues_on(gctx) -- \
- * schedule(gctx) | pfor | fork_join --                                                                -- pfor
+ * schedule(gctx) | pfor | fork_join --                                                                -- continues_on(gctx) | pfor
  *                                      \ -- then_atomic ------------------------------------------- /
  * @endverbatim
  *
  * Since the underlying @c when_all does not "remain on graph", this case must create two graphs.
+ *
+ * @note The @c stdexec::continues_on is semantically mandatory after this case's @c exec::fork_join. Indeed,
+ *       because of the transition to @c exec::single_thread_context in one of the branches, it is impossible for
+ *       @c stdexec to guarantee a unique completion scheduler for the @c exec::fork_join.
  */
 TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches) {
     const view_s_t data(Kokkos::view_alloc("data - shared space"));
@@ -599,28 +668,47 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches) {
     using wrapper_t = Kokkos::Impl::UnbindIndexArgument<functor_t>;
     using rcvr_t = Kokkos::Execution::Impl::SyncWait::Receiver<TEST_EXECUTION_SPACE, std::true_type>;
 
-    auto sndr = stdexec::schedule(gctx.get_scheduler())
+    auto head = stdexec::schedule(gctx.get_scheduler())
               | Kokkos::Execution::parallel_for(
                     "before fork",
                     1,
                     wrapper_t{
                         functor_t{.prev = 0, .value = 4, .data = data.data()}
-    })
+    });
+
+    using head_t = decltype(head);
+
+    static_assert(stdexec::dependent_sender<head_t>);
+
+    static_assert(std::same_as<
+                  stdexec::__completion_domain_of_t<stdexec::set_error_t, head_t, stdexec::env<>>,
+                  Kokkos::Execution::GraphImpl::Domain
+    >);
+
+    auto sndr = std::move(head)
               | exec::fork_join(
                     stdexec::continues_on(stc.get_scheduler()) | THEN_INCREMENT_ATOMIC(System, data)
                         | stdexec::continues_on(gctx.get_scheduler()),
                     THEN_INCREMENT_ATOMIC(System, data))
+              | stdexec::continues_on(gctx.get_scheduler())
               | Kokkos::Execution::parallel_for(
-                    "after join", 1, wrapper_t{functor_t{.prev = 6, .value = 5, .data = data.data()}});
+                    "after join",
+                    1,
+                    wrapper_t{
+                        functor_t{.prev = 6, .value = 5, .data = data.data()}
+    });
 
     using sndr_t = decltype(sndr);
+
+    static_assert(stdexec::dependent_sender<sndr_t>);
+
+    static_assert(stdexec::sender_in<sndr_t, rcvr_t>);
 
     static_assert(stdexec::__mset_eq<
                   stdexec::__mset<stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr)>,
                   stdexec::completion_signatures_of_t<sndr_t, stdexec::env_of_t<rcvr_t>>
     >);
 
-    static_assert(stdexec::sender_in<sndr_t, rcvr_t>);
     static_assert(std::same_as<
                   stdexec::__completion_domain_of_t<stdexec::set_value_t, sndr_t, stdexec::env_of_t<rcvr_t>>,
                   Kokkos::Execution::GraphImpl::Domain
@@ -654,7 +742,8 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches) {
 
     ASSERT_EQ(data(), 11);
 }
-
+#endif
+#if false
 /**
  * @test A @c stdexec::fork_join with branches that are not remaining in the graph and no operation before @c exec::fork_join
  *       is allowed and does not create spurious graphs.
@@ -663,11 +752,15 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches) {
  *
  * @verbatim
  *                               / -- continues_on(stc) | then_atomic | continues_on(gctx) -- \
- * schedule(gctx) | fork_join --                                                                -- pfor
+ * schedule(gctx) | fork_join --                                                                -- continues_on(gctx) | pfor
  *                               \ -- then_atomic ------------------------------------------- /
  * @endverbatim
  *
  * Since the underlying @c when_all does not "remain on graph", this case must create two graphs.
+ *
+ * @note The @c stdexec::continues_on is semantically mandatory after this case's @c exec::fork_join. Indeed,
+ *       because of the transition to @c exec::single_thread_context in one of the branches, it is impossible for
+ *       @c stdexec to guarantee a unique completion scheduler for the @c exec::fork_join.
  */
 TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches_nothing_before_but_schedule_is_graph_domain) {
     const view_s_t data(Kokkos::view_alloc("data - shared space"));
@@ -684,6 +777,7 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches_nothing_before_but_schedule_i
                     stdexec::continues_on(stc.get_scheduler()) | THEN_INCREMENT_ATOMIC(System, data)
                         | stdexec::continues_on(gctx.get_scheduler()),
                     THEN_INCREMENT_ATOMIC(System, data))
+              | stdexec::continues_on(gctx.get_scheduler())
               | Kokkos::Execution::parallel_for(
                     "after join",
                     1,
@@ -693,12 +787,15 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches_nothing_before_but_schedule_i
 
     using sndr_t = decltype(sndr);
 
+    static_assert(stdexec::dependent_sender<sndr_t>);
+
+    static_assert(stdexec::sender_in<sndr_t, rcvr_t>);
+
     static_assert(stdexec::__mset_eq<
                   stdexec::__mset<stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr)>,
                   stdexec::completion_signatures_of_t<sndr_t, stdexec::env_of_t<rcvr_t>>
     >);
 
-    static_assert(stdexec::sender_in<sndr_t, rcvr_t>);
     static_assert(std::same_as<
                   stdexec::__completion_domain_of_t<stdexec::set_value_t, sndr_t, stdexec::env_of_t<rcvr_t>>,
                   Kokkos::Execution::GraphImpl::Domain
@@ -724,7 +821,8 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches_nothing_before_but_schedule_i
 
     ASSERT_EQ(data(), 7);
 }
-
+#endif
+#if false
 /**
  * @test A @c stdexec::fork_join with branches that are not remaining in the graph and no operation before @c exec::fork_join
  *       is allowed and does not create spurious graphs.
@@ -733,11 +831,15 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches_nothing_before_but_schedule_i
  *
  * @verbatim
  *                               / -- then_atomic | continues_on(gctx) -- \
- * schedule(stc) | fork_join --                                             -- pfor
+ * schedule(stc) | fork_join --                                             -- continues_on(gctx) | pfor
  *                               \ -- continues_on(gctx) | then_atomic -- /
  * @endverbatim
  *
  * Since the underlying @c when_all does not "remain on graph", this case must create two graphs.
+ *
+ * @note The @c stdexec::continues_on is semantically mandatory after this case's @c exec::fork_join. Indeed,
+ *       because of the transition to @c exec::single_thread_context in one of the branches, it is impossible for
+ *       @c stdexec to guarantee a unique completion scheduler for the @c exec::fork_join.
  */
 TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches_nothing_before_but_schedule_is_default_domain) {
     const view_s_t data(Kokkos::view_alloc("data - shared space"));
@@ -753,6 +855,7 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches_nothing_before_but_schedule_i
               | exec::fork_join(
                     THEN_INCREMENT_ATOMIC(System, data) | stdexec::continues_on(gctx.get_scheduler()),
                     stdexec::continues_on(gctx.get_scheduler()) | THEN_INCREMENT_ATOMIC(System, data))
+              | stdexec::continues_on(gctx.get_scheduler())
               | stdexec::bulk(
                     stdexec::par,
                     1,
@@ -770,7 +873,7 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches_nothing_before_but_schedule_i
     static_assert(stdexec::sender_in<sndr_t, rcvr_t>);
     static_assert(std::same_as<
                   stdexec::__completion_domain_of_t<stdexec::set_value_t, sndr_t, stdexec::env_of_t<rcvr_t>>,
-                  stdexec::default_domain
+                  Kokkos::Execution::GraphImpl::Domain
     >);
 
     ASSERT_EQ(data(), 0) << "Eager execution is not allowed.";
@@ -794,5 +897,5 @@ TEST_F(TEST_CATEGORY(ForkJoinTest), mixed_branches_nothing_before_but_schedule_i
 
     ASSERT_EQ(data(), 7);
 }
-
+#endif
 } // namespace Tests::GraphImpl

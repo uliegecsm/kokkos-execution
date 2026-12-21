@@ -23,6 +23,16 @@ struct ForwardingAttributes {
         return stdexec::__query<Query>()(stdexec::get_env(sndr), std::forward<Args>(args)...);
     }
 
+    static constexpr bool __one_completion_scheduler = true;
+
+    // this is not the right way to do it.
+    // we should inspire from the stdexec::__facade walk.
+    template <typename... Env>
+    [[nodiscard]]
+    constexpr auto query(stdexec::get_completion_scheduler_t<stdexec::set_error_t>, const Env&... env) const noexcept {
+        return stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(sndr), env...);
+    }
+
     Sndr const & sndr; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 };
 

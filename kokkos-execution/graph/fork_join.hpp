@@ -209,10 +209,10 @@ struct ForkJoinOpState
         Sndr&& sndr, // NOLINT(cppcoreguidelines-rvalue-reference-param-not-moved)
         PackedClosures&& packed_closures,
         Rcvr rcvr) // NOLINT(cppcoreguidelines-rvalue-reference-param-not-moved)
-        : base_t(std::move(rcvr))
+        : base_t{.completion_signal = {std::move(rcvr)}}
         , schd(std::move(schd_))
         , fork_opstate(stdexec::connect(std::forward<Sndr>(sndr), fork_rcvr_t{this}))
-        , state(Kokkos::Experimental::get_device_handle(schd.state->exec))
+        , state{schd.state->exec}
         , join_opstate(
               stdexec::connect(
                   stdexec::__apply(
