@@ -156,7 +156,8 @@ struct ParallelForSender : stdexec::__tuple<parallel_for_t, Data, Sndr> {
     static constexpr size_t idx_sndr = 2;
     KOKKOS_EXECUTION_IMPL_FORWARDING_ATTRIBUTES_GET_ENV(
         Sndr,
-        stdexec::__get<idx_sndr>(static_cast<const base_t&>(*this)))
+        stdexec::__get<idx_sndr>(static_cast<const base_t&>(*this)),
+        stdexec::completion_signatures<stdexec::set_error_t(std::exception_ptr)>)
 };
 
 } // namespace Impl

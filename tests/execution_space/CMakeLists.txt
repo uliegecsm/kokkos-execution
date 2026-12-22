@@ -1,4 +1,5 @@
 add_one_test(NAME any_sender)
+add_one_test(NAME attributes)
 add_one_test(NAME bulk)
 add_one_test(NAME completion_signatures)
 add_one_test(NAME continues_on)

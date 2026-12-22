@@ -337,7 +337,7 @@ struct ForkJoinSender {
             std::move(packed_closures),
             std::move(rcvr))
 
-    KOKKOS_EXECUTION_IMPL_FORWARDING_ATTRIBUTES_GET_ENV(Sndr, sndr)
+    KOKKOS_EXECUTION_IMPL_FORWARDING_ATTRIBUTES_GET_ENV(Sndr, sndr, get_when_all_sndr_t<Exec, PackedClosures>)
 
     Scheduler<Exec> schd;
     Sndr sndr;
