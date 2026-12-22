@@ -1,10 +1,16 @@
 #include "gtest/gtest.h"
 
+#include "Kokkos_Macros.hpp"
+
 #include "kokkos-execution/stdexec.hpp"
 
 #include "tests/utils/check_rcvr.hpp"
 #include "tests/utils/check_rcvr_env.hpp"
+#include "tests/utils/check_rcvr_env_queryable_with.hpp"
 #include "tests/utils/functors/no_op.hpp"
+#include "tests/utils/identifiable_domain.hpp"
+#include "tests/utils/schedulers/basic_inline_scheduler.hpp"
+#include "tests/utils/senders/per_channel_scheduler.hpp"
 #include "tests/utils/sink_receiver.hpp"
 
 /**
@@ -133,8 +139,114 @@ consteval bool test_when_all_idx() {
 
 static_assert(test_when_all_idx());
 
-//! Because we need at least one discoverable runtime test per unit.
-TEST(is, useless) {
+template <stdexec::sender Sndr, typename Tag, typename Env, typename ExptSchedPlaceOfType>
+consteval void check_sched_place_of() {
+    constexpr auto sched_place_of = stdexec::__facade::__sched_place_of(
+        stdexec::__mtype<stdexec::env_of_t<Sndr>>(), Tag{}, stdexec::__mtype<Env>());
+    static_assert(std::same_as<decltype(sched_place_of), const stdexec::__mtype<ExptSchedPlaceOfType>>);
+}
+
+//! @test Check the behavior of @c stdexec::__facade::__sched_place_of.
+TEST(Facade, sched_place_of) {
+    using schd_value_t = Tests::Utils::Schedulers::BasicInlineScheduler<Tests::Utils::identifiable_domain<'v'>>;
+    using schd_error_t = Tests::Utils::Schedulers::BasicInlineScheduler<Tests::Utils::identifiable_domain<'e'>>;
+    using schd_stopped_t = Tests::Utils::Schedulers::BasicInlineScheduler<Tests::Utils::identifiable_domain<'s'>>;
+
+    stdexec::sender auto schd_sndr =
+        Tests::Utils::Senders::PerChannelSchedulerSender<schd_value_t, schd_error_t, schd_stopped_t>{};
+
+    using schd_sndr_t = decltype(schd_sndr);
+
+    check_sched_place_of<schd_sndr_t, stdexec::set_value_t, stdexec::env<>, void>();
+    check_sched_place_of<schd_sndr_t, stdexec::set_error_t, stdexec::env<>, void>();
+    check_sched_place_of<schd_sndr_t, stdexec::set_stopped_t, stdexec::env<>, void>();
+
+    auto head_throw = schd_sndr | stdexec::then([](int value) { return value + 1; });
+    auto head_nothrow = std::move(schd_sndr) // NOLINT(performance-move-const-arg)
+                      | stdexec::then([](int value) noexcept { return value + 1; });
+
+    using head_throw_t = decltype(head_throw);
+    using head_nothrow_t = decltype(head_nothrow);
+
+    //! Both @c nothrow and throwing versions are able to uniquely determine their @c stdexec::set_value_t completion scheduler.
+    check_sched_place_of<
+        head_throw_t,
+        stdexec::set_value_t,
+        stdexec::env<>,
+        stdexec::__facade::__completion_scheduler_of<stdexec::__facade::__child<0>, stdexec::set_value_t>
+    >();
+    check_sched_place_of<
+        head_nothrow_t,
+        stdexec::set_value_t,
+        stdexec::env<>,
+        stdexec::__facade::__completion_scheduler_of<stdexec::__facade::__child<0>, stdexec::set_value_t>
+    >();
+
+    /**
+     * The throwing one cannot determine the @c stdexec::set_error_t completion scheduler, because it may stem from
+     * two different sources that it cannot statically attribute to "the same place":
+     *  1. The child completes on the @c stdexec::set_value_t channel, and the @c stdexec::then operation throws. In this case, the
+     *     @c stdexec::set_error_t completion scheduler is the @c stdexec::set_value_t completion scheduler of the child.
+     *  2. The child completes on the @c stdexec::set_error_t channel, in which case the @c stdexec::set_error_t completion
+     *     scheduler is the one of the child.
+     */
+    check_sched_place_of<head_throw_t, stdexec::set_error_t, stdexec::env<>, void>();
+    check_sched_place_of<
+        head_nothrow_t,
+        stdexec::set_error_t,
+        stdexec::env<>,
+        stdexec::__facade::__completion_scheduler_of<stdexec::__facade::__child<0>, stdexec::set_error_t>
+    >();
+
+    //! Both @c nothrow and throwing versions are able to uniquely determine their @c stdexec::set_stopped_t completion scheduler.
+    check_sched_place_of<
+        head_throw_t,
+        stdexec::set_stopped_t,
+        stdexec::env<>,
+        stdexec::__facade::__completion_scheduler_of<stdexec::__facade::__child<0>, stdexec::set_stopped_t>
+    >();
+    check_sched_place_of<
+        head_nothrow_t,
+        stdexec::set_stopped_t,
+        stdexec::env<>,
+        stdexec::__facade::__completion_scheduler_of<stdexec::__facade::__child<0>, stdexec::set_stopped_t>
+    >();
+
+    /// @note In the future, there might be a start scheduler, see also
+    ///       https://github.com/NVIDIA/stdexec/issues/2673.
+    struct ErrorHandler {
+        static stdexec::sender auto get_sndr() {
+            return stdexec::just() | Tests::Utils::check_rcvr_env_not_queryable_with<stdexec::get_start_scheduler_t>();
+        }
+
+        stdexec::sender auto operator()(const int) const {
+            Kokkos::abort("This one should not be called.");
+            return get_sndr();
+        }
+
+        stdexec::sender auto operator()(const std::exception_ptr) const {
+            return get_sndr();
+        }
+    };
+
+    auto sndr_throw = std::move(head_throw) // NOLINT(performance-move-const-arg)
+                    | stdexec::let_value([](int) { return stdexec::read_env(stdexec::get_start_scheduler); })
+                    | stdexec::then([]<typename T>(T) {
+                          static_assert(std::same_as<T, schd_value_t>);
+                          throw std::runtime_error("Should be caught.");
+                      })
+                    | stdexec::let_error(ErrorHandler{});
+
+    auto sndr_nothrow = std::move(head_nothrow) // NOLINT(performance-move-const-arg)
+                      | stdexec::let_value([](int) noexcept { return stdexec::read_env(stdexec::get_start_scheduler); })
+                      | stdexec::then([]<typename T>(const T&) {
+                            static_assert(std::same_as<T, schd_value_t>);
+                            throw std::runtime_error("Should be caught.");
+                        })
+                      | stdexec::let_error(ErrorHandler{});
+
+    ASSERT_TRUE(stdexec::sync_wait(std::move(sndr_throw)).has_value());   // NOLINT(performance-move-const-arg)
+    ASSERT_TRUE(stdexec::sync_wait(std::move(sndr_nothrow)).has_value()); // NOLINT(performance-move-const-arg)
 }
 
 } // namespace Tests
