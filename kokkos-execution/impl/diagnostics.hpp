@@ -40,6 +40,12 @@ using with_children_errors_t = typename with_children_errors<T>::type;
 //! Tag to be used to signal an execution space.
 struct WITH_EXECUTION_SPACE;
 
+//! Tag to be used to signal that the value completion is unhandled;
+struct UNHANDLED_VALUE_COMPLETION;
+
+//! Tag to be used to signal that we don't support a non-empty value completion.
+struct BECAUSE_IT_TAKES_NO_VALUE_ARGUMENT;
+
 //! @name Diagnosis of @c T if it provides @c diagnose. @note It is considered @c stdexec::__msuccess otherwise.
 ///@{
 template <typename T>

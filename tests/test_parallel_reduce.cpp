@@ -12,6 +12,7 @@ import kokkos.core;
 #include "tests/utils/functors/counter.hpp"
 #include "tests/utils/functors/no_op.hpp"
 #include "tests/utils/properties.hpp"
+#include "tests/utils/stdexec.hpp"
 
 /**
  * @addtogroup unittests
@@ -297,16 +298,13 @@ static_assert(test_parallel_reduce_many_properties());
 
 //! @test Check decomposition of @ref Kokkos::Execution::Impl::ParallelReduceSender into the algorithm tag, data, and child sender.
 consteval bool test_parallel_reduce_sndr_decomposition() {
-    //! @c stdexec::just sender.
-    using just_sndr_t = decltype(stdexec::just());
-
     //! Parallel reducer sender.
     using label_t = Kokkos::Execution::Impl::Label<std::string>;
     using functor_t = Tests::Utils::Functors::NoOp<false, false, false>;
     using policy_t = Kokkos::RangePolicy<TEST_EXECUTION_SPACE>;
     using reducer_t = Kokkos::View<int, TEST_EXECUTION_SPACE>;
     using pred_data_t = Kokkos::Execution::Impl::ParallelReduceData<functor_t, policy_t, reducer_t, label_t>;
-    using pred_sndr_t = Kokkos::Execution::Impl::ParallelReduceSender<just_sndr_t, pred_data_t>;
+    using pred_sndr_t = Kokkos::Execution::Impl::ParallelReduceSender<Tests::Utils::just_sndr_t, pred_data_t>;
 
     //! Is decomposable into the expected algorithm tag, data, and child sender.
     static_assert(stdexec::__sender_for<pred_sndr_t, Kokkos::Execution::parallel_reduce_t>);
@@ -314,7 +312,7 @@ consteval bool test_parallel_reduce_sndr_decomposition() {
     static_assert(std::same_as<stdexec::__data_of<pred_sndr_t>, pred_data_t>);
 
     static_assert(stdexec::__nbr_children_of<pred_sndr_t> == 1);
-    static_assert(std::same_as<stdexec::__child_of<pred_sndr_t>, just_sndr_t>);
+    static_assert(std::same_as<stdexec::__child_of<pred_sndr_t>, Tests::Utils::just_sndr_t>);
 
     return true;
 }

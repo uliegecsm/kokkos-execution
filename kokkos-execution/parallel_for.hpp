@@ -12,6 +12,8 @@ import kokkos.core_impl;
 #include "kokkos-execution/impl/iteration_space.hpp"
 #include "kokkos-execution/impl/label.hpp"
 #include "kokkos-execution/impl/macros.hpp"
+#include "kokkos-execution/impl/make_policy.hpp"
+#include "kokkos-execution/impl/parallel_for.hpp"
 #include "kokkos-execution/impl/properties.hpp"
 
 namespace Kokkos::Execution {
@@ -144,7 +146,13 @@ struct ParallelForSender : stdexec::__tuple<parallel_for_t, Data, Sndr> {
 
     using base_t = stdexec::__tuple<parallel_for_t, __data_t, Sndr>;
 
-    KOKKOS_EXECUTION_COMPL_SIGS_ADD(ParallelForSender, Sndr, stdexec::set_error_t(std::exception_ptr))
+    using own_completions_t = std::conditional_t<
+        is_nothrow_dispatchable<typename Data::functor_t, typename Data::policy_or_iter_space_t>(),
+        stdexec::completion_signatures<>,
+        stdexec::completion_signatures<stdexec::set_error_t(std::exception_ptr)>
+    >;
+
+    KOKKOS_EXECUTION_COMPL_SIGS_CHECK_AND_ADD_OR_KEEP(ParallelForSender, Sndr)
 
     template <stdexec::receiver Rcvr>
     constexpr auto connect(Rcvr) && = delete;
