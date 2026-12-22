@@ -707,28 +707,28 @@ consteval bool test_when_all_does_not_remain_on_graph_for_two_branches() {
             stdexec::_ERROR_<
                 stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
                 stdexec::_WHY_(Kokkos::Execution::GraphImpl::BECAUSE_AT_LEAST_ONE_CHILD_DOES_NOT_REMAIN_ON_GRAPH),
-                Kokkos::Execution::Impl::WITH_CHILDREN_ERRORS<stdexec::_ERROR_<
-                    stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
-                    stdexec::_WHY_(
-                        Kokkos::Execution::GraphImpl::BECAUSE_THE_INNER_OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
+                Kokkos::Execution::Impl::WITH_CHILDREN_ERRORS(
                     stdexec::_ERROR_<
                         stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
                         stdexec::_WHY_(
                             Kokkos::Execution::GraphImpl::BECAUSE_THE_INNER_OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
                         stdexec::_ERROR_<
                             stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
-                            Kokkos::Execution::Impl::WITH_OPSTATE<
-                                typename op_state_br_A_t::inner_op_state_t::inner_op_state_t
+                            stdexec::_WHY_(
+                                Kokkos::Execution::GraphImpl::BECAUSE_THE_INNER_OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
+                            stdexec::_ERROR_<
+                                stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
+                                Kokkos::Execution::Impl::WITH_OPSTATE(
+                                    typename op_state_br_A_t::inner_op_state_t::inner_op_state_t),
+                                Kokkos::Execution::Impl::WITH_EXECUTION_SPACE(TEST_EXECUTION_SPACE)
                             >,
-                            Kokkos::Execution::Impl::WITH_EXECUTION_SPACE<TEST_EXECUTION_SPACE>
+                            Kokkos::Execution::Impl::WITH_OPSTATE(typename op_state_br_A_t::inner_op_state_t),
+                            Kokkos::Execution::Impl::WITH_EXECUTION_SPACE(TEST_EXECUTION_SPACE)
                         >,
-                        Kokkos::Execution::Impl::WITH_OPSTATE<typename op_state_br_A_t::inner_op_state_t>,
-                        Kokkos::Execution::Impl::WITH_EXECUTION_SPACE<TEST_EXECUTION_SPACE>
-                    >,
-                    Kokkos::Execution::Impl::WITH_OPSTATE<op_state_br_A_t>,
-                    Kokkos::Execution::Impl::WITH_EXECUTION_SPACE<TEST_EXECUTION_SPACE>
-                >>,
-                Kokkos::Execution::Impl::WITH_OPSTATE<op_state_t>
+                        Kokkos::Execution::Impl::WITH_OPSTATE(op_state_br_A_t),
+                        Kokkos::Execution::Impl::WITH_EXECUTION_SPACE(TEST_EXECUTION_SPACE)
+                    >),
+                Kokkos::Execution::Impl::WITH_OPSTATE(op_state_t)
             >
         >);
 
@@ -780,7 +780,7 @@ consteval bool test_when_all_does_not_remain_on_graph_for_three_branches() {
             stdexec::_ERROR_<
                 stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
                 stdexec::_WHY_(Kokkos::Execution::GraphImpl::BECAUSE_AT_LEAST_ONE_CHILD_DOES_NOT_REMAIN_ON_GRAPH),
-                Kokkos::Execution::Impl::WITH_CHILDREN_ERRORS<
+                Kokkos::Execution::Impl::WITH_CHILDREN_ERRORS(
                     stdexec::_ERROR_<
                         stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
                         stdexec::_WHY_(
@@ -791,16 +791,15 @@ consteval bool test_when_all_does_not_remain_on_graph_for_three_branches() {
                                 Kokkos::Execution::GraphImpl::BECAUSE_THE_INNER_OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
                             stdexec::_ERROR_<
                                 stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
-                                Kokkos::Execution::Impl::WITH_OPSTATE<
-                                    typename op_state_br_A_t::inner_op_state_t::inner_op_state_t
-                                >,
-                                Kokkos::Execution::Impl::WITH_EXECUTION_SPACE<TEST_EXECUTION_SPACE>
+                                Kokkos::Execution::Impl::WITH_OPSTATE(
+                                    typename op_state_br_A_t::inner_op_state_t::inner_op_state_t),
+                                Kokkos::Execution::Impl::WITH_EXECUTION_SPACE(TEST_EXECUTION_SPACE)
                             >,
-                            Kokkos::Execution::Impl::WITH_OPSTATE<typename op_state_br_A_t::inner_op_state_t>,
-                            Kokkos::Execution::Impl::WITH_EXECUTION_SPACE<TEST_EXECUTION_SPACE>
+                            Kokkos::Execution::Impl::WITH_OPSTATE(typename op_state_br_A_t::inner_op_state_t),
+                            Kokkos::Execution::Impl::WITH_EXECUTION_SPACE(TEST_EXECUTION_SPACE)
                         >,
-                        Kokkos::Execution::Impl::WITH_OPSTATE<op_state_br_A_t>,
-                        Kokkos::Execution::Impl::WITH_EXECUTION_SPACE<TEST_EXECUTION_SPACE>
+                        Kokkos::Execution::Impl::WITH_OPSTATE(op_state_br_A_t),
+                        Kokkos::Execution::Impl::WITH_EXECUTION_SPACE(TEST_EXECUTION_SPACE)
                     >,
                     stdexec::_ERROR_<
                         stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
@@ -812,19 +811,17 @@ consteval bool test_when_all_does_not_remain_on_graph_for_three_branches() {
                                 Kokkos::Execution::GraphImpl::BECAUSE_THE_INNER_OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
                             stdexec::_ERROR_<
                                 stdexec::_WHAT_(Kokkos::Execution::GraphImpl::OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
-                                Kokkos::Execution::Impl::WITH_OPSTATE<
-                                    typename op_state_br_C_t::inner_op_state_t::inner_op_state_t
-                                >,
-                                Kokkos::Execution::Impl::WITH_EXECUTION_SPACE<TEST_EXECUTION_SPACE>
+                                Kokkos::Execution::Impl::WITH_OPSTATE(
+                                    typename op_state_br_C_t::inner_op_state_t::inner_op_state_t),
+                                Kokkos::Execution::Impl::WITH_EXECUTION_SPACE(TEST_EXECUTION_SPACE)
                             >,
-                            Kokkos::Execution::Impl::WITH_OPSTATE<typename op_state_br_C_t::inner_op_state_t>,
-                            Kokkos::Execution::Impl::WITH_EXECUTION_SPACE<TEST_EXECUTION_SPACE>
+                            Kokkos::Execution::Impl::WITH_OPSTATE(typename op_state_br_C_t::inner_op_state_t),
+                            Kokkos::Execution::Impl::WITH_EXECUTION_SPACE(TEST_EXECUTION_SPACE)
                         >,
-                        Kokkos::Execution::Impl::WITH_OPSTATE<op_state_br_C_t>,
-                        Kokkos::Execution::Impl::WITH_EXECUTION_SPACE<TEST_EXECUTION_SPACE>
-                    >
-                >,
-                Kokkos::Execution::Impl::WITH_OPSTATE<op_state_t>
+                        Kokkos::Execution::Impl::WITH_OPSTATE(op_state_br_C_t),
+                        Kokkos::Execution::Impl::WITH_EXECUTION_SPACE(TEST_EXECUTION_SPACE)
+                    >),
+                Kokkos::Execution::Impl::WITH_OPSTATE(op_state_t)
             >
         >);
 

@@ -15,31 +15,30 @@
 
 namespace Kokkos::Execution::Impl {
 
-//! @name Tags to be used to signal an operation state.
-template <typename T>
+//! Tag to be used to signal an operation state.
 struct WITH_OPSTATE;
 
-//! Tag to be used to signal children errors.
-template <typename... T>
+/**
+ * @struct WITH_CHILDREN_ERRORS
+ *
+ * Tag to be used to signal children errors.
+ */
 struct WITH_CHILDREN_ERRORS;
 
-//! Tag to be used to signal an execution space.
+template <typename...>
+struct with_children_errors;
+
+template <typename... Ts>
+struct with_children_errors<stdexec::__mlist<Ts...>> {
+    using type = WITH_CHILDREN_ERRORS(Ts...);
+};
+
+//! Helper for @ref Kokkos::Execution::Impl::WITH_CHILDREN_ERRORS.
 template <typename T>
+using with_children_errors_t = typename with_children_errors<T>::type;
+
+//! Tag to be used to signal an execution space.
 struct WITH_EXECUTION_SPACE;
-
-//! @name Rebinds the template arguments of @p From onto the template @p To.
-///@{
-#if defined(__cpp_impl_reflection)
-template <template <typename...> class To, typename From>
-using rebind_t = typename[:std::meta::substitute(^^To, std::meta::template_arguments_of(std::meta::dealias(^^From))):];
-#else
-template <template <typename...> class To, template <typename...> class From, typename... As>
-auto rebind(From<As...>*) -> To<As...>;
-
-template <template <typename...> class To, typename From>
-using rebind_t = decltype(rebind<To>(static_cast<From*>(nullptr)));
-#endif
-///@}
 
 //! @name Diagnosis of @c T if it provides @c diagnose. @note It is considered @c stdexec::__msuccess otherwise.
 ///@{
@@ -98,20 +97,6 @@ struct FirstError<stdexec::__mlist<Ts...>> : FirstErrorOf<Ts...> { };
 
 template <typename T>
 using first_error_t = typename FirstError<T>::type;
-///@}
-
-//! @name Collapse a one-item list to the item itself.
-///@{
-template <typename T>
-struct Collapse : std::type_identity<T> { };
-
-template <typename T>
-struct Collapse<stdexec::__mlist<T>> {
-    using type = T;
-};
-
-template <typename T>
-using collapse_t = typename Collapse<T>::type;
 ///@}
 
 /**

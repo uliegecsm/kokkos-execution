@@ -45,8 +45,8 @@ struct RemainsOnGraphFor : public std::false_type {
     static constexpr auto diagnose() noexcept {
         return stdexec::__mexception<
             stdexec::_WHAT_(OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
-            Impl::WITH_OPSTATE<OpState>,
-            Impl::WITH_EXECUTION_SPACE<Exec>
+            Impl::WITH_OPSTATE(OpState),
+            Impl::WITH_EXECUTION_SPACE(Exec)
         >{};
     }
 };
