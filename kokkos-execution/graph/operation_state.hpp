@@ -85,8 +85,8 @@ struct RemainsOnGraphFor<OpState, Exec> : public RemainsOnGraphFor<typename OpSt
                 stdexec::_WHAT_(OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
                 stdexec::_WHY_(BECAUSE_THE_INNER_OPERATION_STATE_DOES_NOT_REMAIN_ON_GRAPH),
                 Impl::diagnose_t<base_t>,
-                Impl::WITH_OPSTATE<OpState>,
-                Impl::WITH_EXECUTION_SPACE<Exec>
+                Impl::WITH_OPSTATE(OpState),
+                Impl::WITH_EXECUTION_SPACE(Exec)
             >{};
         }
     }
