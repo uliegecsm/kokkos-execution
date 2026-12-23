@@ -1,3 +1,4 @@
+add_one_test(NAME attributes)
 add_one_test(NAME compile_time_optional)
 add_one_test(NAME completion_signal)
 add_one_test(NAME completion_signatures)

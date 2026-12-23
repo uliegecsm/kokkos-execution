@@ -144,6 +144,7 @@ struct ParallelForSender : stdexec::__tuple<parallel_for_t, Data, Sndr> {
 
     using base_t = stdexec::__tuple<parallel_for_t, __data_t, Sndr>;
 
+    //! @todo This should add the @c stdexec::set_error_t only if the functor is not @c nothrow callable.
     KOKKOS_EXECUTION_COMPL_SIGS_ADD(ParallelForSender, Sndr, stdexec::set_error_t(std::exception_ptr))
 
     template <stdexec::receiver Rcvr>
@@ -155,7 +156,8 @@ struct ParallelForSender : stdexec::__tuple<parallel_for_t, Data, Sndr> {
     static constexpr size_t idx_sndr = 2;
     KOKKOS_EXECUTION_IMPL_FORWARDING_ATTRIBUTES_GET_ENV(
         Sndr,
-        stdexec::__get<idx_sndr>(static_cast<const base_t&>(*this)))
+        stdexec::__get<idx_sndr>(static_cast<const base_t&>(*this)),
+        stdexec::completion_signatures<stdexec::set_error_t(std::exception_ptr)>)
 };
 
 } // namespace Impl
