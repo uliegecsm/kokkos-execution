@@ -5,9 +5,7 @@
 
 #include "kokkos-execution/utils/ignore_warnings.hpp"
 PRAGMA_DIAGNOSTIC_PUSH
-PRAGMA_DIAGNOSTIC_IGNORED("-Wdeprecated-declarations")
-PRAGMA_DIAGNOSTIC_IGNORED("-Wshadow")
-#include "kokkos-execution/stdexec/P3955/enter_scope_sender.hpp"
+#include "exec/enter_scope_sender.hpp"
 PRAGMA_DIAGNOSTIC_POP
 
 #include "Kokkos_Macros.hpp"
