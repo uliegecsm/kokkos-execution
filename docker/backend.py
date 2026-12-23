@@ -93,7 +93,7 @@ ENV HPX_ROOT=/opt/hpx-${{HPX_REF}}
 
 @typeguard.typechecked
 def main(*, dependencies: pathlib.Path, cxxstd: int, cxxmodules: bool, kokkos_backends: str, dockerfile: pathlib.Path, output: pathlib.Path, compiler_family: str) -> None:
-    with open(dependencies) as f:
+    with open(dependencies, encoding='utf-8') as f:
         deps = json.load(f)
 
     content: list[str] = []
@@ -107,9 +107,9 @@ def main(*, dependencies: pathlib.Path, cxxstd: int, cxxmodules: bool, kokkos_ba
             case _:
                 logging.info(f'There is no requirement yet for Kokkos backend {x}.')
 
-    output.write_text(dockerfile.read_text().replace(
+    output.write_text(dockerfile.read_text(encoding='utf-8').replace(
         'REPLACE_REQUIREMENTS_BACKEND', '\n'.join(content)).replace(
-        'REPLACE_KOKKOS_CMAKE_CONFIGURE', kokkos_cmake_configure))
+        'REPLACE_KOKKOS_CMAKE_CONFIGURE', kokkos_cmake_configure), encoding='utf-8')
 
 if __name__ == '__main__':
     logging.basicConfig(level=logging.INFO)
