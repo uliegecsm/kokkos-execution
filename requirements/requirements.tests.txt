@@ -1,0 +1,6 @@
+cmake-file-api
+cxxfilt
+ijson
+pyelftools
+pytest
+regex
