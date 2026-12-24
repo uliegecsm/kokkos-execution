@@ -305,6 +305,28 @@ ARG CXX_STD
 
 ADD https://github.com/uliegecsm/kokkos-tools/archive/${KOKKOS_TOOLS_SHA}.tar.gz /tmp/
 
+RUN --mount=target=/cmake/presets/kokkos-tools.json,type=bind,source=cmake/presets/kokkos-tools.json <<EOF
+    set -ex
+
+    cd /tmp
+
+    tar -xzf ${KOKKOS_TOOLS_SHA}.tar.gz
+
+    cd kokkos-utils-${KOKKOS_TOOLS_SHA}
+
+    cp /cmake/presets/kokkos-tools.json CMakePresets.json
+
+    export Kokkos_ROOT=/opt/kokkos-${KOKKOS_SHA}/${KOKKOS_PRESET}
+
+    : "${CMAKE_BUILD_TYPE?is not defined.}"
+
+    cmake -S . --preset=${KOKKOS_PRESET} \
+        -DCMAKE_CXX_STANDARD=${CXX_STD} \
+        -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \
+        -DCMAKE_INSTALL_PREFIX=/opt/kokkos-tools-${KOKKOS_TOOLS_SHA}/${KOKKOS_PRESET}
+
+    cmake --build --preset=${KOKKOS_PRESET} -j4 --target=install
+EOF
 
 FROM kokkos-compile AS kokkos-utils-compile
 
@@ -352,6 +374,7 @@ ARG KOKKOS_UTILS_SHA
 COPY --from=doxygen-compile      /opt/doxygen-${DOXYGEN_VERSION}                        /opt/doxygen-${DOXYGEN_VERSION}
 COPY --from=google-test-compile  /opt/google-test-${GOOGLETEST_VERSION}                 /opt/google-test-${GOOGLETEST_VERSION}
 COPY --from=kokkos-compile       /opt/kokkos-${KOKKOS_SHA}/${KOKKOS_PRESET}             /opt/kokkos-${KOKKOS_SHA}/${KOKKOS_PRESET}
+COPY --from=kokkos-tools-compile /opt/kokkos-tools-${KOKKOS_TOOLS_SHA}/${KOKKOS_PRESET} /opt/kokkos-tools-${KOKKOS_TOOLS_SHA}/${KOKKOS_PRESET}
 COPY --from=kokkos-utils-compile /opt/kokkos-utils-${KOKKOS_UTILS_SHA}/${KOKKOS_PRESET} /opt/kokkos-utils-${KOKKOS_UTILS_SHA}/${KOKKOS_PRESET}
 
 ENV Doxygen_ROOT=/opt/doxygen-${DOXYGEN_VERSION}
