@@ -235,6 +235,7 @@ jobs:
           echo DOXYGEN_VERSION=$(jq '.github.doxygen' dependencies.json -j) >> $GITHUB_ENV
           echo GOOGLETEST_VERSION=$(jq '.github.googletest' dependencies.json -j) >> $GITHUB_ENV
           echo KOKKOS_SHA=$(jq '.github.kokkos.sha' dependencies.json -j) >> $GITHUB_ENV
+          echo KOKKOS_TOOLS_SHA=$(jq '.github."kokkos-tools".sha' dependencies.json -j) >> $GITHUB_ENV
           echo KOKKOS_USERNAME=$(jq '.github.kokkos.username' dependencies.json -j) >> $GITHUB_ENV
           echo KOKKOS_UTILS_SHA=$(jq '.github."kokkos-utils".sha' dependencies.json -j) >> $GITHUB_ENV
 
@@ -295,6 +296,7 @@ jobs:
                 KOKKOS_ARCHS=${{ matrix.kokkos_archs && join(matrix.kokkos_archs, ',') || '' }}
                 KOKKOS_PRESET=${{ matrix.compiler_driver && format('{0}-', matrix.compiler_driver) || '' }}${{ matrix.compiler.family }}${{ matrix.kokkos_backends && format('-{0}', join(matrix.kokkos_backends, '-')) || '' }}
                 KOKKOS_SHA=${{ env.KOKKOS_SHA }}
+                KOKKOS_TOOLS_SHA=${{ env.KOKKOS_TOOLS_SHA }}
                 KOKKOS_USERNAME=${{ env.KOKKOS_USERNAME }}
                 KOKKOS_UTILS_SHA=${{ env.KOKKOS_UTILS_SHA }}
                 PYTHON_VERSION=${{ matrix.python_version || '3.14' }}

@@ -9,6 +9,9 @@
             "sha": "7e575b90cc904931a593b903966094123fe593c1",
             "username": "kokkos"
         },
+        "kokkos-tools": {
+            "sha": "e2b8dc1a7b2fe8ad094b02662133799223d862b1"
+        },
         "kokkos-utils": {
             "sha": "22cf0e0f7582d78245dffc116e2090a056dfb3d7",
             "version": "0.0.7"

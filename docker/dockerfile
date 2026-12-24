@@ -294,6 +294,18 @@ RUN --mount=target=/cmake/presets/kokkos.json,type=bind,source=cmake/presets/kok
     cmake --build --preset=${KOKKOS_PRESET} -j4 --target install
 EOF
 
+FROM kokkos-compile AS kokkos-tools-compile
+
+ARG CMAKE_BUILD_TYPE
+ARG COMPILER_FAMILY
+ARG KOKKOS_PRESET
+ARG KOKKOS_SHA
+ARG KOKKOS_TOOLS_SHA
+ARG CXX_STD
+
+ADD https://github.com/uliegecsm/kokkos-tools/archive/${KOKKOS_TOOLS_SHA}.tar.gz /tmp/
+
+
 FROM kokkos-compile AS kokkos-utils-compile
 
 ARG CMAKE_BUILD_TYPE
