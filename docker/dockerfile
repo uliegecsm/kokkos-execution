@@ -8,7 +8,7 @@ ARG PYTHON_VERSION
 ENV VIRTUAL_ENV=/opt/venv-${PYTHON_VERSION}
 ENV PATH=${VIRTUAL_ENV}/bin:${PATH}
 
-RUN <<EOF
+RUN --mount=target=/requirements/requirements.tests.txt,type=bind,source=requirements/requirements.tests.txt <<EOF
     set -ex
     apt update
     apt --yes --no-install-recommends install python3 python3-pip python3-venv git
@@ -17,6 +17,8 @@ RUN <<EOF
     printf "import re, sys\nif re.match(r'Python ${PYTHON_VERSION}.[0-9]+', '$(python3 --version)') is None: raise RuntimeError(f'Your Python version {sys.version} does not match ${PYTHON_VERSION}.')" | python3
 
     python3 -m pip install system-helpers
+
+    python3 -m pip install -r requirements/requirements.tests.txt
 
     apt-helpers clean
 EOF
@@ -264,7 +266,8 @@ ARG CXX_STD
 ADD https://github.com/${KOKKOS_USERNAME}/kokkos/archive/${KOKKOS_SHA}.tar.gz /tmp/
 
 RUN --mount=target=/cmake/presets/kokkos.json,type=bind,source=cmake/presets/kokkos.json \
-    --mount=target=/patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch,type=bind,source=patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch <<EOF
+    --mount=target=/patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch,type=bind,source=patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch \
+    --mount=target=/patches/async-deallocation-to-reduce-amount-of-synchronization.patch,type=bind,source=patches/async-deallocation-to-reduce-amount-of-synchronization.patch <<EOF
     set -ex
 
     cd /tmp
@@ -274,6 +277,7 @@ RUN --mount=target=/cmake/presets/kokkos.json,type=bind,source=cmake/presets/kok
     cd kokkos-${KOKKOS_SHA}
 
     patch -p1 < /patches/kokkos-view-hooks-workaround-special-members-noexceptness.patch
+    patch -p1 < /patches/async-deallocation-to-reduce-amount-of-synchronization.patch
 
     cp /cmake/presets/kokkos.json CMakePresets.json
 
@@ -288,6 +292,40 @@ RUN --mount=target=/cmake/presets/kokkos.json,type=bind,source=cmake/presets/kok
         -DCMAKE_INSTALL_PREFIX=/opt/kokkos-${KOKKOS_SHA}/${KOKKOS_PRESET}
 
     cmake --build --preset=${KOKKOS_PRESET} -j4 --target install
+EOF
+
+FROM kokkos-compile AS kokkos-tools-compile
+
+ARG CMAKE_BUILD_TYPE
+ARG COMPILER_FAMILY
+ARG KOKKOS_PRESET
+ARG KOKKOS_SHA
+ARG KOKKOS_TOOLS_SHA
+ARG CXX_STD
+
+ADD https://github.com/uliegecsm/kokkos-tools/archive/${KOKKOS_TOOLS_SHA}.tar.gz /tmp/
+
+RUN --mount=target=/cmake/presets/kokkos-tools.json,type=bind,source=cmake/presets/kokkos-tools.json <<EOF
+    set -ex
+
+    cd /tmp
+
+    tar -xzf ${KOKKOS_TOOLS_SHA}.tar.gz
+
+    cd kokkos-utils-${KOKKOS_TOOLS_SHA}
+
+    cp /cmake/presets/kokkos-tools.json CMakePresets.json
+
+    export Kokkos_ROOT=/opt/kokkos-${KOKKOS_SHA}/${KOKKOS_PRESET}
+
+    : "${CMAKE_BUILD_TYPE?is not defined.}"
+
+    cmake -S . --preset=${KOKKOS_PRESET} \
+        -DCMAKE_CXX_STANDARD=${CXX_STD} \
+        -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \
+        -DCMAKE_INSTALL_PREFIX=/opt/kokkos-tools-${KOKKOS_TOOLS_SHA}/${KOKKOS_PRESET}
+
+    cmake --build --preset=${KOKKOS_PRESET} -j4 --target=install
 EOF
 
 FROM kokkos-compile AS kokkos-utils-compile
@@ -336,6 +374,7 @@ ARG KOKKOS_UTILS_SHA
 COPY --from=doxygen-compile      /opt/doxygen-${DOXYGEN_VERSION}                        /opt/doxygen-${DOXYGEN_VERSION}
 COPY --from=google-test-compile  /opt/google-test-${GOOGLETEST_VERSION}                 /opt/google-test-${GOOGLETEST_VERSION}
 COPY --from=kokkos-compile       /opt/kokkos-${KOKKOS_SHA}/${KOKKOS_PRESET}             /opt/kokkos-${KOKKOS_SHA}/${KOKKOS_PRESET}
+COPY --from=kokkos-tools-compile /opt/kokkos-tools-${KOKKOS_TOOLS_SHA}/${KOKKOS_PRESET} /opt/kokkos-tools-${KOKKOS_TOOLS_SHA}/${KOKKOS_PRESET}
 COPY --from=kokkos-utils-compile /opt/kokkos-utils-${KOKKOS_UTILS_SHA}/${KOKKOS_PRESET} /opt/kokkos-utils-${KOKKOS_UTILS_SHA}/${KOKKOS_PRESET}
 
 ENV Doxygen_ROOT=/opt/doxygen-${DOXYGEN_VERSION}
