@@ -136,4 +136,22 @@ add_subdirectory(utils)
 
 add_one_test(NAME memory_allocation ADDITIONAL_LINK_LIBRARIES GTest::gmock)
 add_one_test(NAME parallel_for)
+add_one_test(NAME parallel_for.failure)
 add_one_test(NAME parallel_reduce)
+add_one_test(NAME parallel_reduce.failure)
+
+foreach(DEVICE IN LISTS Kokkos_DEVICES)
+  set(target_name tests_parallel_for.failure.${DEVICE})
+  add_build_failure_test(
+    ${target_name}.compiler
+    ${target_name}
+    "UNHANDLED_VALUE_COMPLETION.*IN_ALGORITHM_.*Kokkos::Execution::parallel_for_t.*WITH_COMPLETION_SIGNATURES_.*set_value_t[ ]*\\([ ]*int[ ]*\\)"
+  )
+
+  set(target_name tests_parallel_reduce.failure.${DEVICE})
+  add_build_failure_test(
+    ${target_name}.compiler
+    ${target_name}
+    "UNHANDLED_VALUE_COMPLETION.*IN_ALGORITHM_.*Kokkos::Execution::parallel_reduce_t.*WITH_COMPLETION_SIGNATURES_.*set_value_t[ ]*\\([ ]*int[ ]*\\)"
+  )
+endforeach()

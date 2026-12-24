@@ -12,6 +12,7 @@ import kokkos.core;
 #include "tests/utils/functors/counter.hpp"
 #include "tests/utils/functors/no_op.hpp"
 #include "tests/utils/properties.hpp"
+#include "tests/utils/stdexec.hpp"
 
 /**
  * @addtogroup unittests
@@ -40,6 +41,117 @@ consteval bool test_parallel_for_in_constant_expression() {
 }
 
 static_assert(test_parallel_for_in_constant_expression());
+
+//! @test The uncustomized @ref Kokkos::Execution::parallel_for adds @c stdexec::set_error_t only if the functor may throw.
+consteval bool test_parallel_for_completion_signatures() {
+    // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(_policy_or_iter_space_, _functor_, _sigs_, ...)                        \
+    {                                                                                                                  \
+        using sndr_t = decltype(Kokkos::Execution::parallel_for(                                                       \
+            std::declval<Tests::Utils::just_sndr_t>(),                                                                 \
+            std::declval<KOKKOS_IMPL_STRIP_PARENS(_policy_or_iter_space_)>(),                                          \
+            std::declval<KOKKOS_IMPL_STRIP_PARENS(_functor_)>()));                                                     \
+        static_assert(                                                                                                 \
+            stdexec::get_completion_signatures<sndr_t>()                                                               \
+            == stdexec::completion_signatures<_sigs_ __VA_OPT__(, ) __VA_ARGS__>{});                                   \
+    }
+
+    using nothrow_t = Tests::Utils::Functors::NoOp<false, false, false>;
+    using throw_t = Tests::Utils::Functors::NoOp<true, false, false>;
+
+    struct WorkTag { };
+
+    //! With a @c Kokkos::dims.
+    {
+        using dims_t = Kokkos::dims<1, int>;
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(dims_t, nothrow_t, stdexec::set_value_t())
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(
+            dims_t, throw_t, stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr))
+    }
+
+    //! With a @c Kokkos::RangePolicy.
+    {
+        using range_t = Kokkos::RangePolicy<TEST_EXECUTION_SPACE>;
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(range_t, nothrow_t, stdexec::set_value_t())
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(
+            range_t, throw_t, stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr))
+    }
+
+    //! With a tagged @c Kokkos::RangePolicy.
+    {
+        using tagged_range_t = Kokkos::RangePolicy<TEST_EXECUTION_SPACE, WorkTag>;
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(tagged_range_t, nothrow_t, stdexec::set_value_t())
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(
+            tagged_range_t, throw_t, stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr))
+    }
+
+    //! With a @c Kokkos::MDRangePolicy.
+    {
+        using md_range_t = Kokkos::MDRangePolicy<TEST_EXECUTION_SPACE, Kokkos::Rank<2>>;
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(md_range_t, nothrow_t, stdexec::set_value_t())
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(
+            md_range_t, throw_t, stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr))
+    }
+
+    //! With a tagged @c Kokkos::MDRangePolicy.
+    {
+        using md_range_t = Kokkos::MDRangePolicy<TEST_EXECUTION_SPACE, Kokkos::Rank<2>, WorkTag>;
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(md_range_t, nothrow_t, stdexec::set_value_t())
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(
+            md_range_t, throw_t, stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr))
+    }
+
+    //! With a @c Kokkos::TeamPolicy.
+    {
+        using team_t = Kokkos::TeamPolicy<TEST_EXECUTION_SPACE>;
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(team_t, nothrow_t, stdexec::set_value_t())
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(
+            team_t, throw_t, stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr))
+    }
+
+    //! With a tagged @c Kokkos::TeamPolicy.
+    {
+        using team_t = Kokkos::TeamPolicy<TEST_EXECUTION_SPACE, WorkTag>;
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(team_t, nothrow_t, stdexec::set_value_t())
+
+        TEST_PARALLEL_FOR_COMPLETION_SIGNATURES(
+            team_t, throw_t, stdexec::set_value_t(), stdexec::set_error_t(std::exception_ptr))
+    }
+
+    //! The error and stopped completions of the predecessor are kept, and nothing is added if it never completes with values.
+    {
+        using sndr_t = decltype(Kokkos::Execution::parallel_for(
+            stdexec::just_error(42), Kokkos::dims<1, int>{42}, std::declval<throw_t>()));
+
+        static_assert(
+            stdexec::get_completion_signatures<sndr_t>()
+            == stdexec::completion_signatures<stdexec::set_error_t(int)>{});
+    }
+    {
+        using sndr_t = decltype(Kokkos::Execution::parallel_for(
+            stdexec::just_stopped(), Kokkos::dims<1, int>{42}, std::declval<throw_t>()));
+
+        static_assert(
+            stdexec::get_completion_signatures<sndr_t>() == stdexec::completion_signatures<stdexec::set_stopped_t()>{});
+    }
+
+    return true;
+}
+
+static_assert(test_parallel_for_completion_signatures());
 
 class ParallelForDataTest : public testing::Test {
    public:
@@ -265,15 +377,12 @@ static_assert(test_parallel_for_many_properties());
 
 //! @test Check decomposition of @ref Kokkos::Execution::Impl::ParallelForSender into the algorithm tag, data, and child sender.
 consteval bool test_parallel_for_sndr_decomposition() {
-    //! @c stdexec::just sender.
-    using just_sndr_t = decltype(stdexec::just());
-
     //! Parallel for sender.
     using label_t = std::string;
     using functor_t = Tests::Utils::Functors::NoOp<false, false, false>;
     using policy_t = Kokkos::RangePolicy<TEST_EXECUTION_SPACE>;
     using pfor_data_t = Kokkos::Execution::Impl::ParallelForData<functor_t, policy_t, label_t>;
-    using pfor_sndr_t = Kokkos::Execution::Impl::ParallelForSender<just_sndr_t, pfor_data_t>;
+    using pfor_sndr_t = Kokkos::Execution::Impl::ParallelForSender<Tests::Utils::just_sndr_t, pfor_data_t>;
 
     //! Is decomposable into the expected algorithm tag, data, and child sender.
     static_assert(stdexec::__sender_for<pfor_sndr_t, Kokkos::Execution::parallel_for_t>);
@@ -281,7 +390,7 @@ consteval bool test_parallel_for_sndr_decomposition() {
     static_assert(std::same_as<stdexec::__data_of<pfor_sndr_t>, pfor_data_t>);
 
     static_assert(stdexec::__nbr_children_of<pfor_sndr_t> == 1);
-    static_assert(std::same_as<stdexec::__child_of<pfor_sndr_t>, just_sndr_t>);
+    static_assert(std::same_as<stdexec::__child_of<pfor_sndr_t>, Tests::Utils::just_sndr_t>);
 
     return true;
 }

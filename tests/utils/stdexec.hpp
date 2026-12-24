@@ -49,6 +49,9 @@ concept has_potentially_throwing_transform_sender =
     stdexec::__detail::__has_transform_sender<DomainOrTag, OpTag, Sndr, Env...>
     && !stdexec::__detail::__has_nothrow_transform_sender<DomainOrTag, OpTag, Sndr, Env...>;
 
+//! @c stdexec::just sender.
+using just_sndr_t = decltype(stdexec::just());
+
 } // namespace Tests::Utils
 
 #endif // KOKKOS_EXECUTION_TESTS_UTILS_STDEXEC_HPP

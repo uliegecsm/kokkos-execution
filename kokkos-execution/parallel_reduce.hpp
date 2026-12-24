@@ -158,7 +158,10 @@ struct ParallelReduceSender : stdexec::__tuple<parallel_reduce_t, Data, Sndr> {
 
     using base_t = stdexec::__tuple<parallel_reduce_t, __data_t, Sndr>;
 
-    KOKKOS_EXECUTION_COMPL_SIGS_ADD(ParallelReduceSender, Sndr, stdexec::set_error_t(std::exception_ptr))
+    //! @todo Own completions should be derived from the functor invocation.
+    using own_completions_t = stdexec::completion_signatures<stdexec::set_error_t(std::exception_ptr)>;
+
+    KOKKOS_EXECUTION_COMPL_SIGS_CHECK_AND_ADD_OR_KEEP(ParallelReduceSender, Sndr)
 
     template <stdexec::receiver Rcvr>
     constexpr auto connect(Rcvr) && = delete;
