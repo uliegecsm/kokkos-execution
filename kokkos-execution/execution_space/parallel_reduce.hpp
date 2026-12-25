@@ -67,7 +67,10 @@ struct ParallelReduceSender {
         return make_op_state_t<Sndr, Rcvr, closure_t>{}(std::forward<Sndr>(sndr), std::move(rcvr), std::move(clsr));
     }
 
-    KOKKOS_EXECUTION_IMPL_FORWARDING_ATTRIBUTES_GET_ENV(Sndr, sndr)
+    KOKKOS_EXECUTION_IMPL_FORWARDING_ATTRIBUTES_GET_ENV(
+        Sndr,
+        sndr,
+        stdexec::completion_signatures<stdexec::set_error_t(std::exception_ptr)>)
 };
 
 template <>

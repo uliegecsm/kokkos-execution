@@ -82,7 +82,10 @@ struct ThenSender {
 
     KOKKOS_EXECUTION_GRAPH_OPERATION_STATE_CONNECT
 
-    KOKKOS_EXECUTION_IMPL_FORWARDING_ATTRIBUTES_GET_ENV(Sndr, sndr)
+    KOKKOS_EXECUTION_IMPL_FORWARDING_ATTRIBUTES_GET_ENV(
+        Sndr,
+        sndr,
+        stdexec::completion_signatures<stdexec::set_error_t(std::exception_ptr)>)
 
     closure_t clsr;
     Sndr sndr; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
