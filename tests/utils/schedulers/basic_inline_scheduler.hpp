@@ -4,6 +4,7 @@
 #include "kokkos-execution/stdexec.hpp"
 
 #include "kokkos-execution/impl/immovable.hpp"
+#include "kokkos-execution/impl/macros.hpp"
 #include "kokkos-execution/impl/schedulers.hpp"
 
 namespace Tests::Utils::Schedulers {
@@ -43,10 +44,9 @@ struct BasicInlineScheduler {
         };
 
         template <typename Rcvr>
-        [[nodiscard]]
-        constexpr auto connect(Rcvr rcvr) && -> OpState<Rcvr> {
-            return {{}, {std::move(rcvr)}};
-        }
+            [[nodiscard]]
+            constexpr auto connect(Rcvr rcvr)
+            && KOKKOS_EXECUTION_RETURNS_BRACED(OpState<Rcvr>, {}, {std::move(rcvr)})
 
         [[nodiscard]]
         constexpr auto get_env() const noexcept -> Attrs {

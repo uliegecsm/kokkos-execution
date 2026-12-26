@@ -6,11 +6,13 @@ PRAGMA_DIAGNOSTIC_IGNORED("-Wdeprecated-declarations")
 PRAGMA_DIAGNOSTIC_IGNORED("-Wshadow")
 #include "exec/single_thread_context.hpp"
 #include "exec/static_thread_pool.hpp"
-#include "kokkos-execution/stdexec/P3955/within.hpp"
+#include "exec/within.hpp"
 PRAGMA_DIAGNOSTIC_POP
 
+#include "tests/utils/check_rcvr_env_queryable_with.hpp"
 #include "tests/utils/functors/store_thread_id.hpp"
 #include "tests/utils/return_thread_id.hpp"
+#include "tests/utils/schedulers/basic_inline_scheduler.hpp"
 #include "tests/utils/stdexec.hpp"
 
 /**
@@ -48,30 +50,31 @@ TEST(within, who_runs_where) {
 
     std::thread::id tid_enter_scope{}, tid_body{}, tid_exit_scope{}, tid_done{};
 
-    auto enter_exit_scope_sndr = stdexec::just() | stdexec::then([&]() noexcept {
-                                     tid_enter_scope = std::this_thread::get_id();
-                                     return stdexec::read_env(stdexec::get_start_scheduler)
-                                          | stdexec::let_value([&]<typename T>(T& start_scheduler) noexcept {
-                                                /// @bug The exit scope sender is started where the body completes, so it should
-                                                ///      see the @c exec::static_thread_pool scheduler as its start scheduler.
-                                                static_assert(std::same_as<T, scheduler_A_t>);
-                                                EXPECT_EQ(start_scheduler, stc_A_schd);
-                                                return stdexec::just();
-                                            })
-                                          | THEN_STORE_THREAD_ID(&tid_exit_scope);
-                                 });
+    auto enter_exit_scope_sndr =
+        stdexec::just() | stdexec::then([&]() noexcept {
+            tid_enter_scope = std::this_thread::get_id();
+            /// @bug The exit scope sender environment is not queryable with @c stdexec::get_start_scheduler_t.
+            ///      See https://github.com/NVIDIA/stdexec/pull/1790#issuecomment-7970627883.
+            ///      Looking at:
+            ///        * https://github.com/NVIDIA/stdexec/blob/400571b532cfe91af16fb6f9349e9a12606cf124/test/exec/test_within.cpp#L162-L164
+            ///        * https://github.com/NVIDIA/stdexec/blob/400571b532cfe91af16fb6f9349e9a12606cf124/include/exec/within.hpp#L296-L304
+            ///        * https://github.com/NVIDIA/stdexec/blob/400571b532cfe91af16fb6f9349e9a12606cf124/include/exec/within.hpp#L289
+            ///      it seems that when the connect throws, we could still tell the exit scope what's its start scheduler, and otherwise
+            ///      when it's called after the body completes, we also know where it starts. So it seems too restrictive for now.
+            return stdexec::just() | Tests::Utils::check_rcvr_env_not_queryable_with<stdexec::get_start_scheduler_t>()
+                 | THEN_STORE_THREAD_ID(&tid_exit_scope);
+        });
 
     auto body = stdexec::schedule(stp_B_schd) | THEN_STORE_THREAD_ID(&tid_body);
 
     // NOLINTNEXTLINE(performance-move-const-arg)
-    auto sndr = exec::within(std::move(enter_exit_scope_sndr), std::move(body)) | THEN_STORE_THREAD_ID(&tid_done);
+    auto sndr = exec::within(std::move(body), std::move(enter_exit_scope_sndr)) | THEN_STORE_THREAD_ID(&tid_done);
 
     using sndr_t = decltype(sndr);
 
     static_assert(stdexec::dependent_sender<sndr_t>);
 
-    /// The provided exit scope sender reads @c stdexec::get_start_scheduler, so the sender is well-formed
-    /// only in an environment that provides a start scheduler.
+    /// The whole sender will be started on @c stc_A_schd.
     using start_scheduler_env_t = stdexec::prop<stdexec::get_start_scheduler_t, scheduler_A_t>;
 
     static_assert(stdexec::sender_in<sndr_t, start_scheduler_env_t>);
