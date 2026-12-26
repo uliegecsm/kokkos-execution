@@ -30,6 +30,8 @@ constexpr bool on_device() {
     return std::same_as<Exec, Kokkos::Cuda>;
 #elif defined(KOKKOS_ENABLE_HIP)
     return std::same_as<Exec, Kokkos::HIP>;
+#elif defined(KOKKOS_ENABLE_SYCL)
+    return std::same_as<Exec, Kokkos::SYCL>;
 #else
     return false;
 #endif
