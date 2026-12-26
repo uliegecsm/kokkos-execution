@@ -78,7 +78,7 @@ struct ContinuesOnOpState
     using completion_signal_policy_t =
         Impl::ContinuesOn::completion_signal_policy_t<inner_op_state_t, execution_space, Rcvr>;
 
-    using optional_dependency_t = Impl::ContinuesOn::optional_dependency_for_t<inner_op_state_t, execution_space>;
+    using optional_dependency_t = Impl::ContinuesOn::optional_dependency_for_t<inner_op_state_t, execution_space, Rcvr>;
 
     [[no_unique_address]]
     optional_dependency_t dependency{};
@@ -96,17 +96,20 @@ struct ContinuesOnOpState
 
     void submit() noexcept {
         const auto& exec_from = Impl::get_exec(this->inner_op_state).get();
-        const auto& exec_to = Impl::get_exec(*this).get();
-        try {
-            this->dependency.emplace(exec_to, exec_from);
-        } catch (...) {
-            stdexec::set_error(std::move(this->rcvr), std::current_exception());
-            return;
-        }
         if constexpr (std::same_as<completion_signal_policy_t, Impl::SubmittedPolicy::OrderOnExec>) {
+            const auto& exec_to = Impl::get_exec(*this).get();
+            try {
+                this->dependency.emplace(exec_to, exec_from);
+            } catch (...) {
+                stdexec::set_error(std::move(this->rcvr), std::current_exception());
+                return;
+            }
             std::move(this->rcvr).submitted();
         } else {
             static_assert(std::same_as<completion_signal_policy_t, Impl::SyncPolicy::InlineFenceExec>);
+            exec_from.fence(
+                std::string(KOKKOS_EXECUTION_IMPL_DISPATCH_LABEL(
+                    (std::remove_cvref_t<decltype(exec_from)>), ": continues_on")));
             stdexec::set_value(std::move(this->rcvr));
         }
     }

@@ -32,16 +32,8 @@ concept has_exec_wait_event = HasExecWaitEvent<Exec>::value;
  * References:
  *  - https://kokkos.org/kokkos-core-wiki/API/core/parallel-dispatch/fence.html#semantics
  */
-template <Kokkos::ExecutionSpace ExecTo, Kokkos::ExecutionSpace ExecFrom>
-struct Dependency {
-    Dependency(const ExecTo&, const ExecFrom& exec_from) {
-        exec_from.fence(std::string(KOKKOS_EXECUTION_IMPL_DISPATCH_LABEL(ExecFrom, ": dependency")));
-    }
-};
-
 template <Kokkos::ExecutionSpace Exec>
-requires(!has_exec_wait_event<Exec>)
-struct Dependency<Exec, Exec> {
+struct Dependency {
     Dependency(const Exec& exec_to, const Exec& exec_from) {
         if (exec_from != exec_to) {
             exec_from.fence(std::string(KOKKOS_EXECUTION_IMPL_DISPATCH_LABEL(Exec, ": dependency")));
@@ -52,7 +44,7 @@ struct Dependency<Exec, Exec> {
 template <Kokkos::ExecutionSpace Exec>
 requires has_exec_wait_event<Exec>
 struct [[nodiscard]]
-Dependency<Exec, Exec> {
+Dependency<Exec> {
     Event<Exec> event{};
 
     //! The @ref Dependency object owning the event must outlive the wait it anchors.
@@ -63,6 +55,67 @@ Dependency<Exec, Exec> {
         }
     }
 };
+
+//! Optionally stores a reference to a @c const @ref Impl::Event.
+template <Kokkos::ExecutionSpace Exec>
+using OptionalConstEventRef = OptionalRef<const Event<Exec>>;
+
+//! Blocks the calling host thread until the @p deps complete.
+template <Kokkos::ExecutionSpace... ExecsFrom>
+void wait_on(OptionalConstEventRef<ExecsFrom>... deps) {
+    if ((deps.has_value() && ...))
+        return wait(deps.get()...);
+
+#if defined(__cpp_expansion_statements) && __cpp_expansion_statements >= 202506L
+    template for (auto& dep: {deps...}) {
+        if (dep.has_value())
+            wait(dep.get());
+    }
+#else
+    const auto wait_on_if = [](const auto& dep) {
+        if (dep.has_value()) {
+            wait(dep.get());
+        }
+    };
+    (..., wait_on_if(deps));
+#endif
+}
+
+/**
+ * @brief Order future operations enqueued into @p exec_to after the @p deps.
+ *
+ * @todo Refactor this function so that non-blocking dependencies are enqueued first.
+ */
+template <Kokkos::ExecutionSpace ExecTo, Kokkos::ExecutionSpace... ExecsFrom>
+void wait_on(const ExecTo& exec_to, OptionalConstEventRef<ExecsFrom>... deps) {
+    if ((deps.has_value() && ...))
+        return wait(exec_to, deps.get()...);
+
+#if defined(__cpp_expansion_statements) && __cpp_expansion_statements >= 202506L
+    template for (auto& dep: {deps...}) {
+        if (dep.has_value()) {
+            if constexpr (
+                std::same_as<std::remove_cvref_t<decltype(dep)>, OptionalConstEventRef<ExecTo>>
+                && has_exec_wait_event<ExecTo>) {
+                wait(exec_to, dep.get());
+            } else {
+                wait(dep.get());
+            }
+        }
+    }
+#else
+    const auto wait_on_if = [&]<Kokkos::ExecutionSpace ExecFrom>(const OptionalConstEventRef<ExecFrom>& dep) {
+        if (dep.has_value()) {
+            if constexpr (std::same_as<ExecFrom, ExecTo> && has_exec_wait_event<ExecTo>) {
+                wait(exec_to, dep.get());
+            } else {
+                wait(dep.get());
+            }
+        }
+    };
+    (..., wait_on_if(deps));
+#endif
+}
 
 } // namespace Kokkos::Execution::Impl
 
