@@ -11,11 +11,8 @@ import kokkos.core;
 #    include "Kokkos_Core.hpp"
 #endif
 
-#if defined(KOKKOS_EXECUTION_ENABLE_EVENT_DISPATCH)
-#    include "kokkos-utils/callbacks/Manager.hpp"
-#endif
-
 #include "kokkos-execution/impl/optional_ref.hpp"
+#include "kokkos-execution/impl/profiling.hpp"
 
 /**
  * @file
@@ -51,57 +48,6 @@ struct HasNonBlockingDispatch : std::false_type { };
 
 template <typename Exec>
 concept has_non_blocking_dispatch = HasNonBlockingDispatch<Exec>::value;
-
-static constexpr auto invalid_dev_id = Kokkos::Experimental::finite_max_v<uint32_t>;
-static constexpr auto invalid_event_id = Kokkos::Experimental::finite_max_v<uint64_t>;
-
-//! Event to be sent to @ref Kokkos::utils::callbacks::dispatch when calling @ref record.
-struct RecordEvent {
-    uint32_t dev_id = 0;
-    uint64_t event_id = 0;
-
-    constexpr auto operator<=>(const RecordEvent&) const = default;
-
-    friend std::ostream& operator<<(std::ostream& out, const RecordEvent& event) {
-        return out << "RecordEvent: {dev_id = " << event.dev_id << ", event_id = " << event.event_id << '}';
-    }
-};
-
-template <Kokkos::ExecutionSpace Exec>
-void record_event(const Exec& exec, uint64_t& event_id) {
-#if defined(KOKKOS_EXECUTION_ENABLE_EVENT_DISPATCH)
-    event_id = Kokkos::utils::callbacks::get_next_event_id();
-    Kokkos::utils::callbacks::dispatch(
-        RecordEvent{.dev_id = Kokkos::Tools::Experimental::device_id(exec), .event_id = event_id});
-#endif
-}
-
-//! Event to be sent to @ref Kokkos::utils::callbacks::dispatch when calling @ref wait.
-struct WaitEvent {
-    uint32_t dev_id = 0;
-    uint64_t event_id = 0;
-
-    constexpr auto operator<=>(const WaitEvent&) const = default;
-
-    friend std::ostream& operator<<(std::ostream& out, const WaitEvent& event) {
-        return out << "WaitEvent: {dev_id = " << event.dev_id << ", event_id = " << event.event_id << '}';
-    }
-};
-
-template <Kokkos::ExecutionSpace Exec>
-void wait_event(const Event<Exec>& event) {
-#if defined(KOKKOS_EXECUTION_ENABLE_EVENT_DISPATCH)
-    Kokkos::utils::callbacks::dispatch(WaitEvent{.dev_id = invalid_dev_id, .event_id = event.m_event_id});
-#endif
-}
-
-template <Kokkos::ExecutionSpace ExecTo, Kokkos::ExecutionSpace ExecFrom>
-void wait_event(const ExecTo& exec, const Event<ExecFrom>& event) {
-#if defined(KOKKOS_EXECUTION_ENABLE_EVENT_DISPATCH)
-    Kokkos::utils::callbacks::dispatch(
-        WaitEvent{.dev_id = Kokkos::Tools::Experimental::device_id(exec), .event_id = event.m_event_id});
-#endif
-}
 
 /**
  * @brief This is the default implementation. It assumes the backend has blocking dispatch.
@@ -143,7 +89,7 @@ struct Event {
 //! Record @p event on @p exec.
 template <Kokkos::ExecutionSpace Exec>
 void record(Event<Exec>& event, const Exec& exec) {
-    record_event(exec, event.m_event_id);
+    mark_record_event(exec, event.m_event_id);
     event.record(exec);
 }
 
@@ -155,7 +101,7 @@ void impl_wait(const Event<Exec>&... events) {
 //! Wait for @p events to complete.
 template <Kokkos::ExecutionSpace... Exec>
 void wait(const Event<Exec>&... events) {
-    (wait_event(events), ...);
+    (mark_wait_event(events), ...);
     impl_wait(events...);
 }
 
@@ -171,7 +117,7 @@ void impl_wait(const ExecTo&, const Event<ExecFrom>&... events) {
  */
 template <Kokkos::ExecutionSpace ExecTo, Kokkos::ExecutionSpace... ExecFrom>
 void wait(const ExecTo& exec, const Event<ExecFrom>&... events) {
-    (wait_event(exec, events), ...);
+    (mark_wait_event(exec, events), ...);
     impl_wait(exec, events...);
 }
 
