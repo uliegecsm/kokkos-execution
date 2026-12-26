@@ -1,0 +1,4 @@
+/* Do not break the names listed in tables. A table that is too wide can be scrolled horizontally. */
+.rst-content table.docutils code.literal {
+    white-space: nowrap;
+}
