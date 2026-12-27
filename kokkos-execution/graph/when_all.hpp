@@ -364,6 +364,24 @@ struct WhenAllSender {
             query(stdexec::get_completion_domain_t<stdexec::set_value_t>, const Env&...) const noexcept -> Domain {
             return {};
         }
+
+        //! Errors come from the graph submission and from the children.
+        template <typename... Env>
+        static consteval auto error_domain() {
+            const auto join = []<typename... Domains>(stdexec::__mtype<Domains>...) {
+                return stdexec::__facade::__join_domains(
+                    stdexec::__mtype<std::conditional_t<std::is_void_v<Domains>, Domain, Domains>>{}...);
+            };
+            return join(
+                stdexec::__mtype<Domain>{}, Impl::ForwardingAttributes<Sndrs>::template error_domain<Env...>()...);
+        }
+
+        template <typename... Env>
+        [[nodiscard]]
+        constexpr auto query(stdexec::get_completion_domain_t<stdexec::set_error_t>, const Env&...) const noexcept ->
+            typename decltype(error_domain<Env...>())::__t {
+            return {};
+        }
     };
 
     //! @todo Make it much more robust as per https://github.com/NVIDIA/stdexec/blob/da7640aa1002cfcd665254f03434d3c949844361/include/stdexec/__detail/__when_all.hpp#L426.
