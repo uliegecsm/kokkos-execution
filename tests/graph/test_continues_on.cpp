@@ -510,6 +510,8 @@ TEST_F(TEST_CATEGORY(ContinuesOnTest), transition_to_another_graph_scheduler_ins
                 MATCHER_FOR_GRAPH_SUBMIT(exec, recorded_events.at(4)),
                 MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
     } else {
+        constexpr bool are_same_instance_types = std::same_as<Kokkos::DefaultHostExecutionSpace, TEST_EXECUTION_SPACE>;
+        constexpr auto fence_label = are_same_instance_types ? "dependency" : "continues_on";
         ASSERT_THAT(
             recorded_events,
             testing::ElementsAre(
@@ -523,9 +525,9 @@ TEST_F(TEST_CATEGORY(ContinuesOnTest), transition_to_another_graph_scheduler_ins
                 MATCHER_FOR_GRAPH_ADDNODE(
                     recorded_events.at(4), device_handle, MATCHER_FOR_GRAPH_ROOT_NODE_OF(recorded_events.at(4))),
                 MATCHER_FOR_GRAPH_SUBMIT(exec, recorded_events.at(0)),
-                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "dependency")),
+                MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, fence_label)),
                 MATCHER_FOR_GRAPH_SUBMIT(exec_h, recorded_events.at(2)),
-                MATCHER_FOR_BEGIN_FENCE(exec_h, dispatch_label(exec_h, "dependency")),
+                MATCHER_FOR_BEGIN_FENCE(exec_h, dispatch_label(exec_h, fence_label)),
                 MATCHER_FOR_GRAPH_SUBMIT(exec, recorded_events.at(4)),
                 MATCHER_FOR_BEGIN_FENCE(exec, dispatch_label(exec, "sync_wait"))));
     }

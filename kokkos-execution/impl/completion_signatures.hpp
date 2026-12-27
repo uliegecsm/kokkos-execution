@@ -16,7 +16,7 @@ namespace Kokkos::Execution::Impl {
  */
 template <stdexec::sender Sndr, stdexec::__valid_completion_signatures ExtraSigs, typename... Env>
 consteval auto completion_signatures_add() {
-    auto completions = stdexec::get_completion_signatures<Sndr, Env...>(); // NOLINT(misc-const-correctness)
+    const auto completions = stdexec::get_completion_signatures<Sndr, Env...>();
 
     STDEXEC_IF_OK(completions) {
         if constexpr (completions.__count(stdexec::set_value) > 0) {
