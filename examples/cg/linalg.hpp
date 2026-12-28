@@ -47,7 +47,7 @@ struct CrsMatrix {
 template <typename DstViewType, typename SrcViewType>
 struct DeepCopy {
     template <std::integral T>
-    KOKKOS_FUNCTION void operator()(const T idx) const {
+    KOKKOS_FUNCTION void operator()(const T idx) const noexcept {
         dst(idx) = src(idx);
     }
 
@@ -60,19 +60,19 @@ DeepCopy(DstViewType, SrcViewType) -> DeepCopy<DstViewType, SrcViewType>;
 
 struct deep_copy_t {
     template <typename DstViewType, typename SrcViewType>
-    constexpr auto operator()(DstViewType&& dst, SrcViewType&& src) const {
-        return stdexec::__closure(*this, std::forward<DstViewType>(dst), std::forward<SrcViewType>(src));
-    }
+    constexpr auto operator()(DstViewType&& dst, SrcViewType&& src) const
+        STDEXEC_AUTO_RETURN(stdexec::__closure(*this, std::forward<DstViewType>(dst), std::forward<SrcViewType>(src)))
 
     template <stdexec::sender Sndr, typename DstViewType, typename SrcViewType>
-    constexpr auto operator()(Sndr&& sndr, DstViewType&& dst, SrcViewType&& src) const {
-        const size_t shape = dst.size();
-        return std::forward<Sndr>(sndr)
-             | Kokkos::Execution::parallel_for(
-                   Kokkos::Execution::label("parallel_for (deep_copy)"),
-                   shape,
-                   DeepCopy{std::forward<DstViewType>(dst), std::forward<SrcViewType>(src)});
-    }
+    constexpr auto operator()(Sndr&& sndr, DstViewType&& dst, SrcViewType&& src) const STDEXEC_AUTO_RETURN(
+        stdexec::__apply(
+            Kokkos::Execution::parallel_for,
+            stdexec::__tuple{
+                dst.size(),
+                DeepCopy{std::forward<DstViewType>(dst), std::forward<SrcViewType>(src)}
+    },
+            std::forward<Sndr>(sndr),
+            Kokkos::Execution::label("parallel_for (deep_copy)")))
 };
 
 //template <typename Derived>
@@ -121,7 +121,7 @@ struct SPMV {
     using scalar_t = typename YViewType::non_const_value_type;
 
     template <std::integral T>
-    KOKKOS_FUNCTION void operator()(const T irow) const {
+    KOKKOS_FUNCTION void operator()(const T irow) const noexcept {
         scalar_t sum = 0;
         for (auto ientry = mat.graph.row_map(irow); ientry < mat.graph.row_map(irow + 1); ++ientry) {
             sum += mat.values(ientry) * view_x(mat.graph.entries(ientry));
@@ -148,15 +148,15 @@ SPMV(
 struct spmv_t {
     template <typename AlphaType, typename AMatrixType, typename XViewType, typename BetaType, typename YViewType>
     constexpr auto
-        operator()(AlphaType alpha, AMatrixType&& mat, XViewType&& view_x, BetaType beta, YViewType&& view_y) const {
-        return stdexec::__closure(
-            *this,
-            alpha,
-            std::forward<AMatrixType>(mat),
-            std::forward<XViewType>(view_x),
-            beta,
-            std::forward<YViewType>(view_y));
-    }
+        operator()(AlphaType alpha, AMatrixType&& mat, XViewType&& view_x, BetaType beta, YViewType&& view_y) const
+        STDEXEC_AUTO_RETURN(
+            stdexec::__closure(
+                *this,
+                alpha,
+                std::forward<AMatrixType>(mat),
+                std::forward<XViewType>(view_x),
+                beta,
+                std::forward<YViewType>(view_y)))
 
     template <
         stdexec::sender Sndr,
@@ -172,26 +172,26 @@ struct spmv_t {
         AMatrixType&& mat,
         XViewType&& view_x,
         BetaType beta,
-        YViewType&& view_y) const {
-        const size_t shape = mat.graph.row_map.size() - 1;
-        return std::forward<Sndr>(sndr)
-             | Kokkos::Execution::parallel_for(
-                   Kokkos::Execution::label("parallel_for (spmv)"),
-                   shape,
-                   SPMV{
-                       alpha,
-                       std::forward<AMatrixType>(mat),
-                       std::forward<XViewType>(view_x),
-                       beta,
-                       std::forward<YViewType>(view_y)});
-    }
+        YViewType&& view_y) const
+        STDEXEC_AUTO_RETURN(
+            stdexec::__apply(
+                Kokkos::Execution::parallel_for,
+                stdexec::__tuple{
+                    mat.graph.row_map.size() - 1,
+                    SPMV{
+                         alpha, std::forward<AMatrixType>(mat),
+                         std::forward<XViewType>(view_x),
+                         beta, std::forward<YViewType>(view_y)}
+    },
+                std::forward<Sndr>(sndr),
+                Kokkos::Execution::label("parallel_for (spmv)")))
 };
 
 inline constexpr spmv_t spmv{};
 
 template <typename XViewType, typename YViewType>
 struct Dot {
-    KOKKOS_FUNCTION void operator()(const auto irow, typename XViewType::value_type& value) const {
+    KOKKOS_FUNCTION void operator()(const auto irow, typename XViewType::value_type& value) const noexcept {
         value += view_x(irow) * view_y(irow);
     }
 
@@ -204,48 +204,49 @@ Dot(XViewType, YViewType) -> Dot<XViewType, YViewType>;
 
 struct dot_t {
     template <typename ResultViewType, typename XViewType, typename YViewType>
-    constexpr auto operator()(ResultViewType&& result, XViewType&& view_x, YViewType&& view_y) const {
-        return stdexec::__closure(
-            *this,
-            std::forward<ResultViewType>(result),
-            std::forward<XViewType>(view_x),
-            std::forward<YViewType>(view_y));
-    }
+    constexpr auto
+        operator()(ResultViewType&& result, XViewType&& view_x, YViewType&& view_y) const STDEXEC_AUTO_RETURN(
+            stdexec::__closure(
+                *this,
+                std::forward<ResultViewType>(result),
+                std::forward<XViewType>(view_x),
+                std::forward<YViewType>(view_y)))
 
     template <typename Sndr, typename ResultViewType, typename XViewType, typename YViewType>
     constexpr auto operator()(
         Sndr&& sndr,
         ResultViewType&& result, // NOLINT(performance-unnecessary-value-param)
         XViewType&& view_x,
-        YViewType&& view_y) const {
-        const size_t shape = view_x.size();
-        return std::forward<Sndr>(sndr)
-             | Kokkos::Execution::parallel_reduce(
-                   Kokkos::Execution::label("parallel_reduce (dot)"),
-                   shape,
-                   Dot{std::forward<XViewType>(view_x), std::forward<YViewType>(view_y)},
-                   std::forward<ResultViewType>(result));
-    }
+        YViewType&& view_y) const
+        STDEXEC_AUTO_RETURN(
+            stdexec::__apply(
+                Kokkos::Execution::parallel_reduce,
+                stdexec::__tuple{
+                    view_x.size(),
+                    Dot{std::forward<XViewType>(view_x), std::forward<YViewType>(view_y)},
+                    std::forward<ResultViewType>(result)
+    },
+                std::forward<Sndr>(sndr),
+                Kokkos::Execution::label("parallel_reduce (dot)")))
 };
 
 inline constexpr dot_t dot{};
 
 template <typename T>
 requires(!Kokkos::is_view_v<std::remove_cvref_t<T>>)
-KOKKOS_FUNCTION constexpr decltype(auto) get_value(T&& val) {
+KOKKOS_FUNCTION constexpr decltype(auto) get_value(T&& val) noexcept {
     return std::forward<T>(val);
 }
 
 template <typename T>
 requires(Kokkos::is_view_v<std::remove_cvref_t<T>> && std::remove_cvref_t<T>::rank() == 0)
-KOKKOS_FUNCTION constexpr decltype(auto) get_value(T&& val) {
+KOKKOS_FUNCTION constexpr decltype(auto) get_value(T&& val) noexcept {
     return std::forward<T>(val)();
 }
 
 template <typename AMaybeViewType, typename XViewType, typename BMaybeViewType, typename YViewType>
 struct Axpby {
-    template <std::integral T>
-    KOKKOS_FUNCTION void operator()(const T irow) const {
+    KOKKOS_FUNCTION void operator()(const auto irow) const noexcept {
         view_y(irow) = get_value(coeff_a) * view_x(irow) + get_value(coeff_b) * view_y(irow);
     }
 
@@ -262,14 +263,14 @@ Axpby(AMaybeViewType, XViewType, BMaybeViewType, YViewType)
 struct axpby_t {
     template <typename AMaybeViewType, typename XViewType, typename BMaybeViewType, typename YViewType>
     constexpr auto
-        operator()(AMaybeViewType&& coeff_a, XViewType&& view_x, BMaybeViewType&& coeff_b, YViewType&& view_y) const {
-        return stdexec::__closure(
-            *this,
-            std::forward<AMaybeViewType>(coeff_a),
-            std::forward<XViewType>(view_x),
-            std::forward<BMaybeViewType>(coeff_b),
-            std::forward<YViewType>(view_y));
-    }
+        operator()(AMaybeViewType&& coeff_a, XViewType&& view_x, BMaybeViewType&& coeff_b, YViewType&& view_y) const
+        STDEXEC_AUTO_RETURN(
+            stdexec::__closure(
+                *this,
+                std::forward<AMaybeViewType>(coeff_a),
+                std::forward<XViewType>(view_x),
+                std::forward<BMaybeViewType>(coeff_b),
+                std::forward<YViewType>(view_y)))
 
     template <
         stdexec::sender Sndr,
@@ -283,18 +284,20 @@ struct axpby_t {
         AMaybeViewType&& coeff_a,
         XViewType&& view_x,
         BMaybeViewType&& coeff_b,
-        YViewType&& view_y) const {
-        const size_t shape = view_x.size();
-        return std::forward<Sndr>(sndr)
-             | Kokkos::Execution::parallel_for(
-                   Kokkos::Execution::label("parallel_for (axpby)"),
-                   shape,
-                   Axpby{
-                       std::forward<AMaybeViewType>(coeff_a),
-                       std::forward<XViewType>(view_x),
-                       std::forward<BMaybeViewType>(coeff_b),
-                       std::forward<YViewType>(view_y)});
-    }
+        YViewType&& view_y) const
+        STDEXEC_AUTO_RETURN(
+            stdexec::__apply(
+                Kokkos::Execution::parallel_for,
+                stdexec::__tuple{
+                    view_x.size(),
+                    Axpby{
+                          std::forward<AMaybeViewType>(coeff_a),
+                          std::forward<XViewType>(view_x),
+                          std::forward<BMaybeViewType>(coeff_b),
+                          std::forward<YViewType>(view_y)}
+    },
+                std::forward<Sndr>(sndr),
+                Kokkos::Execution::label("parallel_for (axpby)")))
 };
 
 inline constexpr axpby_t axpby{};

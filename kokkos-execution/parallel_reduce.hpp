@@ -125,6 +125,17 @@ struct parallel_reduce_t {
                                   std::forward<Reducer>(reducer)},
                 std::forward<Sndr>(sndr)
     })
+
+    template <stdexec::sender Sndr, typename Label, typename Functor, typename Reducer, std::integral T>
+    requires Impl::label<std::remove_cvref_t<Label>>
+    constexpr auto
+        operator()(Sndr&& sndr, Label&& label, const T work_count, Functor&& functor, Reducer&& reducer) const
+        STDEXEC_AUTO_RETURN(this->operator()(
+            std::forward<Sndr>(sndr),
+            Impl::make_iter_space(work_count),
+            std::forward<Functor>(functor),
+            std::forward<Reducer>(reducer),
+            Impl::Label{std::forward<Label>(label)}))
 };
 
 namespace Impl {

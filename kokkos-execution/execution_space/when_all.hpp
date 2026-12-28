@@ -68,6 +68,7 @@ namespace Kokkos::Execution::ExecutionSpaceImpl {
 template <>
 struct TransformSenderFor<stdexec::when_all_t> {
     template <typename Env, typename Data, typename... Sndrs>
+    requires stdexec::__queryable_with<Env, Impl::get_exec_t>
     auto operator()(const Env&, stdexec::when_all_t, Data&& data, Sndrs&&... sndrs) const {
         return stdexec::__facade::__sender{
             Kokkos::Execution::ExecutionSpaceImpl::when_all_t{},

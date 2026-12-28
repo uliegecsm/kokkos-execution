@@ -389,4 +389,29 @@ TEST_F(TEST_CATEGORY(MemoryAllocationTest), continues_on_after_lifetime) {
     Kokkos::utils::callbacks::Manager::unregister_listener(recorder_listener.get());
 }
 
+//! @test Check that @ref Kokkos::Execution::make_memory_allocation works with a runtime size.
+TEST_F(TEST_CATEGORY(MemoryAllocationTest), runtime) {
+    Kokkos::Execution::ExecutionSpaceContext<TEST_EXECUTION_SPACE> esc{exec};
+
+    const witness_t witness(Kokkos::view_alloc(exec, "witness"));
+
+    using view_t = Kokkos::View<int*, Kokkos::LayoutRight, TEST_EXECUTION_SPACE>;
+
+    auto sndr = exec::lifetime(
+        [&](const view_t& data, const view_t& other_data) {
+            return stdexec::schedule(esc.get_scheduler())
+                 | Kokkos::Execution::parallel_for(42, Tests::Utils::Functors::SumIndices<view_t>{data})
+                 | Kokkos::Execution::parallel_for(10, Tests::Utils::Functors::SumIndices<view_t>{other_data})
+                 | stdexec::then(CopyFirstElement<view_t, witness_t>{.from = data, .to = witness});
+        },
+        Kokkos::Execution::make_memory_allocation<int*, Kokkos::LayoutRight, TEST_EXECUTION_SPACE>(
+            Kokkos::view_alloc("data"), 1),
+        Kokkos::Execution::make_memory_allocation<int*, Kokkos::LayoutRight, TEST_EXECUTION_SPACE>(
+            Kokkos::view_alloc("other data"), 1));
+
+    stdexec::sync_wait(std::move(sndr));
+
+    EXPECT_EQ(witness(), 861);
+}
+
 } // namespace Tests
