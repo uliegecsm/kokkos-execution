@@ -146,6 +146,26 @@ consteval void check_sched_place_of() {
     static_assert(std::same_as<decltype(sched_place_of), const stdexec::__mtype<ExptSchedPlaceOfType>>);
 }
 
+template <bool QueryableWithStartScheduler>
+struct ErrorHandler {
+    using sndr_t = decltype(Tests::Utils::check_rcvr_env_queryable_with_t<
+                            QueryableWithStartScheduler,
+                            stdexec::get_start_scheduler_t
+    >{}(stdexec::just()));
+
+    //! One of the error completion signatures is @c stdexec::set_error_t(int).
+    [[maybe_unused]]
+    sndr_t operator()(const int) const;
+
+    //! One of the error completion signatures is @c stdexec::set_error_t(std::exception_ptr).
+#if defined(KOKKOS_COMPILER_CLANG)
+    [[maybe_unused]]
+#endif
+    sndr_t operator()(const std::exception_ptr) const { // NOLINT(performance-unnecessary-value-param)
+        return {};
+    }
+};
+
 //! @test Check the behavior of @c stdexec::__facade::__sched_place_of.
 TEST(Facade, sched_place_of) {
     using schd_value_t = Tests::Utils::Schedulers::BasicInlineScheduler<Tests::Utils::identifiable_domain<'v'>>;
@@ -212,32 +232,13 @@ TEST(Facade, sched_place_of) {
         stdexec::__facade::__completion_scheduler_of<stdexec::__facade::__child<0>, stdexec::set_stopped_t>
     >();
 
-    /// @note In the future, there might be a start scheduler, see also
-    ///       https://github.com/NVIDIA/stdexec/issues/2673.
-    struct ErrorHandler {
-        using sndr_t = decltype(Tests::Utils::check_rcvr_env_not_queryable_with<stdexec::get_start_scheduler_t>(
-            stdexec::just()));
-
-        //! One of the error completion signatures is @c stdexec::set_error_t(int).
-        [[maybe_unused]]
-        sndr_t operator()(const int) const;
-
-        //! One of the error completion signatures is @c stdexec::set_error_t(std::exception_ptr).
-#if defined(KOKKOS_COMPILER_CLANG)
-        [[maybe_unused]]
-#endif
-        sndr_t operator()(const std::exception_ptr) const { // NOLINT(performance-unnecessary-value-param)
-            return {};
-        }
-    };
-
     auto sndr_throw = std::move(head_throw) // NOLINT(performance-move-const-arg)
                     | stdexec::let_value([](int) { return stdexec::read_env(stdexec::get_start_scheduler); })
                     | stdexec::then([]<typename T>(T) {
                           static_assert(std::same_as<T, schd_value_t>);
                           throw std::runtime_error("Should be caught.");
                       })
-                    | stdexec::let_error(ErrorHandler{});
+                    | stdexec::let_error(ErrorHandler<false>{});
 
     auto sndr_nothrow = std::move(head_nothrow) // NOLINT(performance-move-const-arg)
                       | stdexec::let_value([](int) noexcept { return stdexec::read_env(stdexec::get_start_scheduler); })
@@ -245,7 +246,7 @@ TEST(Facade, sched_place_of) {
                             static_assert(std::same_as<T, schd_value_t>);
                             throw std::runtime_error("Should be caught.");
                         })
-                      | stdexec::let_error(ErrorHandler{});
+                      | stdexec::let_error(ErrorHandler<true>{});
 
     ASSERT_TRUE(stdexec::sync_wait(std::move(sndr_throw)).has_value());   // NOLINT(performance-move-const-arg)
     ASSERT_TRUE(stdexec::sync_wait(std::move(sndr_nothrow)).has_value()); // NOLINT(performance-move-const-arg)
