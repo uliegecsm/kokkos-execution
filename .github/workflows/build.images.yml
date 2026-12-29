@@ -66,6 +66,7 @@ jobs:
             cmake/presets/**
             dependencies.json
             docker/dockerfile
+            requirements/**
 
       - id: build-images
         env:
