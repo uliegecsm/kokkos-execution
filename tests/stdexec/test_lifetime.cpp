@@ -81,15 +81,10 @@ TEST(lifetime, who_runs_where) {
     static_assert(stdexec::sender_in<sndr_t, start_scheduler_env_t>);
     static_assert(!Tests::Utils::has_completion_scheduler_for<sndr_t, stdexec::set_value_t, start_scheduler_env_t>);
 
-    /**
-     * The whole sender completes on the domain of the @c exec::lifetime body.
-     *
-     * @bug It should probably advertise the completion domain of @c exec::static_thread_pool,
-     *      as confirmed in https://github.com/NVIDIA/stdexec/pull/1790#discussion_r4933460647.
-     */
+    //! The whole sender completes on the domain of the @c exec::lifetime body.
     static_assert(std::same_as<
                   stdexec::__completion_domain_of_t<stdexec::set_value_t, sndr_t, start_scheduler_env_t>,
-                  stdexec::default_domain
+                  experimental::execution::_pool::_static_thread_pool::domain
     >);
 
     // NOLINTNEXTLINE(performance-move-const-arg)

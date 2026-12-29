@@ -140,7 +140,7 @@ TEST_F(TEST_CATEGORY(MemoryAllocationTest), compute_operation) {
 
         auto sndr = exec::lifetime(
             //! @bug The @c noexcept shouldn't be strictly necessary.
-            [&esc, &witness, &evaluated]<typename T>(T& buffer) noexcept {
+            [&esc, &witness, &evaluated]<typename T>(T& buffer) {
                 static_assert(std::same_as<T, buffer_mdspan_um_t>);
 
                 evaluated = true;
@@ -264,7 +264,7 @@ TEST_F(TEST_CATEGORY(MemoryAllocationTest), starts_on_execution_space_scheduler)
 
         using start_scheduler_env_t = stdexec::prop<stdexec::get_start_scheduler_t, stdexec::run_loop::scheduler>;
 
-        static_assert(!Tests::Utils::has_completion_scheduler_for<sndr_t, stdexec::set_value_t, start_scheduler_env_t>);
+        static_assert(Tests::Utils::has_completion_scheduler_for<sndr_t, stdexec::set_value_t, start_scheduler_env_t>);
 
         /**
          * The only way to complete on @c stdexec::set_value_t is through the value completion of
@@ -338,7 +338,7 @@ TEST_F(TEST_CATEGORY(MemoryAllocationTest), continues_on_after_lifetime) {
         auto sndr =
             exec::lifetime(
                 //! @bug The @c noexcept shouldn't be strictly necessary.
-                [&esc, &witness_A]<typename T>(T& buffer) noexcept {
+                [&esc, &witness_A]<typename T>(T& buffer) {
                     static_assert(std::same_as<T, buffer_mdspan_um_t>);
 
                     return stdexec::schedule(esc.get_scheduler())

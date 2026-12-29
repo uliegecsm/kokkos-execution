@@ -1,0 +1,466 @@
+From 7f9bd5a02c769176449bbfa2fcdd180de64cb9c7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 12:18:01 +0100
+Subject: [PATCH] exec::within: say where each kind of completion is sent from
+
+within stores the completion of the body, exits the scope, and then
+sends the stored completion. The exit scope sender can complete where it
+starts, so the stored completion is then sent from where the body
+completed.
+
+One operation exits the scope, and a walk had one key for it. So every
+stored completion was attributed to every place that operation is
+started from: a value was said to be sent from where the body sends an
+error as well, and, if connecting the body can throw, from where the
+scope was entered. For example, the value completions of
+
+    within(just() | let_value(fn), scope)
+
+were in an indeterminate_domain<...> unless fn is noexcept, because
+let_value sends the exception that fn throws from where just()
+completes. That is the body that exec::lifetime gives to within. So if
+the function of a lifetime may throw, and the sender that it returns
+completes in a domain that customizes an algorithm, that algorithm could
+not follow the lifetime ("indeterminate domains: cannot pick an
+algorithm customization").
+
+In a walk, the key of the operation that exits the scope now carries the
+tag of the completion that is stored, and the operation sends what the
+storage sends once a completion of that kind is stored: one of those
+completions, or the exception that storing or sending one of them threw.
+At run time there is still one operation, and the state is the same.
+
+The completion signatures of a within sender are the same set as before.
+Their order can differ, because they are now grouped by kind.
+
+The tests check the completion domains of a within sender whose work
+sends a value in one domain and an error in another, also when
+connecting the work may throw and when storing its value may throw; that
+the exception thrown while the value is stored is still a completion of
+the sender, sent once the scope is exited; and that the scope is exited
+when the work is stopped. For lifetime, they check that a domain
+customizes what follows a lifetime whose function may throw.
+---
+ include/exec/within.hpp     |  72 ++++++++++----
+ test/exec/test_lifetime.cpp |  32 ++++++
+ test/exec/test_within.cpp   | 193 ++++++++++++++++++++++++++++++++++++
+ 3 files changed, 280 insertions(+), 17 deletions(-)
+
+diff --git a/include/exec/within.hpp b/include/exec/within.hpp
+index 007b4a5b..acee9207 100644
+--- a/include/exec/within.hpp
++++ b/include/exec/within.hpp
+@@ -37,6 +37,15 @@ namespace experimental::execution
+     struct body_op
+     {};
+ 
++    // The key of the operation that exits the scope. One operation exits the
++    // scope, however the body completed, and at run time its key is
++    // exit_op<>. In a walk, the key says which kind of completion is stored:
++    // Tag is the tag of the completion of the body (set_error_t also if
++    // connecting the body threw). The exit scope sender can complete where it
++    // starts, which is where the body completed. So with a key for each kind,
++    // the completions of one kind are sent from where the body sends that
++    // kind, and not from wherever the body completes.
++    template <class Tag = void>
+     struct exit_op
+     {};
+ 
+@@ -123,7 +132,7 @@ namespace experimental::execution
+       using body_receiver_t =
+         STDEXEC::__facade::__receiver_t<algorithm, body_op, state, Sender, Receiver>;
+       using exit_receiver_t =
+-        STDEXEC::__facade::__receiver_t<algorithm, exit_op, state, Sender, Receiver>;
++        STDEXEC::__facade::__receiver_t<algorithm, exit_op<>, state, Sender, Receiver>;
+       using env_t       = STDEXEC::env_of_t<Receiver>;
+       using exit_env_t  = STDEXEC::env_of_t<exit_receiver_t>;
+       using body_env2_t = decltype(within::body_env2(STDEXEC::__declval<Sender const &>(),
+@@ -135,10 +144,24 @@ namespace experimental::execution
+         STDEXEC::__nothrow_move_constructible<body_t>
+         && STDEXEC::__nothrow_connectable<body_t, body_receiver_t>;
+ 
+-      using storage_type = experimental::execution::storage_for_completion_signatures<
+-        STDEXEC::__concat_completion_signatures_t<
+-          STDEXEC::__facade::__completions_of_t<algorithm, body_op, Sender, Receiver>,
+-          STDEXEC::__eptr_completion_unless_t<STDEXEC::__mbool<nothrow_connect_body>>>>;
++      // What is stored: the completion of the body, or the exception that
++      // connecting the body threw
++      using stored_t = STDEXEC::__concat_completion_signatures_t<
++        STDEXEC::__facade::__completions_of_t<algorithm, body_op, Sender, Receiver>,
++        STDEXEC::__eptr_completion_unless_t<STDEXEC::__mbool<nothrow_connect_body>>>;
++
++      using storage_type = experimental::execution::storage_for_completion_signatures<stored_t>;
++
++      // What the storage sends once a Tag completion is stored: that
++      // completion, or the exception that storing or sending it threw. (They
++      // are the completions of a storage for the Tag completions alone.)
++      template <class Tag>
++      using sent_after_t = experimental::execution::storage_for_completion_signatures<
++        STDEXEC::__gather_completion_signatures_t<
++          Tag,
++          stored_t,
++          STDEXEC::__qf<Tag>,
++          STDEXEC::__q<STDEXEC::completion_signatures>>>::completion_signatures;
+ 
+       struct lazy_ops
+       {
+@@ -202,15 +225,17 @@ namespace experimental::execution
+         return state.body_env2.__join(STDEXEC::get_env(state.__rcvr_));
+       }
+ 
+-      template <class Sender, class Env>
+-      static constexpr auto __env_for(exit_op, Sender const & sndr, Env&& env) noexcept
++      // (The one operation that exits the scope has one environment, so the
++      // keys of a walk all have that one.)
++      template <class Tag, class Sender, class Env>
++      static constexpr auto __env_for(exit_op<Tag>, Sender const & sndr, Env&& env) noexcept
+       {
+         return within::exit_env2(sndr, env).__join(static_cast<Env&&>(env));
+       }
+ 
+-      template <class State>
++      template <class Tag, class State>
+       STDEXEC_ATTRIBUTE(always_inline)
+-      static constexpr auto __get_env(exit_op, State const & state) noexcept
++      static constexpr auto __get_env(exit_op<Tag>, State const & state) noexcept
+       {
+         return state.exit_env2.__join(STDEXEC::get_env(state.__rcvr_));
+       }
+@@ -230,9 +255,9 @@ namespace experimental::execution
+         return {};
+       }
+ 
+-      template <class Sender, class... Env>
++      template <class Tag, class Sender, class... Env>
+       STDEXEC_ATTRIBUTE(always_inline)
+-      static constexpr auto __nested_sender(exit_op, Sender const &, Env const &...) noexcept
++      static constexpr auto __nested_sender(exit_op<Tag>, Sender const &, Env const &...) noexcept
+         -> STDEXEC::__mtype<typename types<Sender, Env...>::exit_t>
+       {
+         return {};
+@@ -255,8 +280,11 @@ namespace experimental::execution
+                                        STDEXEC::set_value_t,
+                                        Exit&& exit) noexcept
+       {
++        // (If connecting the body throws, the exception is stored, and the
++        // scope is exited as it is after an error of the body.)
++        using failed_t       = exit_op<STDEXEC::set_error_t>;
+         using body_started_t = STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<body_op>>;
+-        using exit_started_t = STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<exit_op>>;
++        using exit_started_t = STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<failed_t>>;
+         using exit_type      = State::exit_t;
+         if constexpr (!exit_scope_sender_in<exit_type, typename State::exit_env_t>)
+         {
+@@ -318,7 +346,7 @@ namespace experimental::execution
+       {
+         if constexpr (State::walking)
+         {
+-          return STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<exit_op>>();
++          return STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<exit_op<Tag>>>();
+         }
+         else
+         {
+@@ -327,10 +355,20 @@ namespace experimental::execution
+         }
+       }
+ 
+-      template <class State>
+-      static constexpr auto __complete(exit_op, State& state, STDEXEC::set_value_t) noexcept
++      // The scope was exited: the stored completion is sent. (In a walk, the
++      // key says which kind of completion is stored.)
++      template <class Tag, class State>
++      static constexpr auto __complete(exit_op<Tag>, State& state, STDEXEC::set_value_t) noexcept
+       {
+-        return std::move(state.storage).complete(state.__rcvr_);
++        if constexpr (State::walking)
++        {
++          return STDEXEC::__mapply_q<STDEXEC::__facade::__effects,
++                                     typename State::template sent_after_t<Tag>>();
++        }
++        else
++        {
++          return std::move(state.storage).complete(state.__rcvr_);
++        }
+       }
+ 
+      private:
+@@ -340,7 +378,7 @@ namespace experimental::execution
+         auto& op = state.ops.__emplace_from(STDEXEC::connect,
+                                             std::move(*state.exit),
+                                             typename State::exit_receiver_t{&state});
+-        return STDEXEC::__facade::__start_nested<exit_op>(op);
++        return STDEXEC::__facade::__start_nested<exit_op<>>(op);
+       }
+     };
+   }  // namespace detail::within
+diff --git a/test/exec/test_lifetime.cpp b/test/exec/test_lifetime.cpp
+index 69a516ad..8e19bc34 100644
+--- a/test/exec/test_lifetime.cpp
++++ b/test/exec/test_lifetime.cpp
+@@ -21,6 +21,7 @@
+ #include <catch2/catch_all.hpp>
+ #include <exec/enter_scope_sender.hpp>
+ #include <exec/enter_scopes.hpp>
++#include <exec/sender_for.hpp>
+ #include <stdexec/execution.hpp>
+ 
+ #include <cstddef>
+@@ -135,6 +136,37 @@ namespace
+     CHECK_FALSE(report.has_private_query);
+   }
+ 
++  // A domain whose then sends true
++  struct function_domain
++  {
++    template <::exec::sender_for<::STDEXEC::then_t> Sender, class... Env>
++    static auto transform_sender(::STDEXEC::set_value_t, Sender&&, Env&&...)
++    {
++      return ::STDEXEC::just(true);
++    }
++  };
++
++  TEST_CASE("The values are sent from where the sender that the function returns sends them, "
++            "even if the function may throw",
++            "[lifetime]")
++  {
++    // (There is no object: the scope senders of the objects above are then
++    // senders, which the domain would customize too.)
++    auto sender = ::exec::lifetime(
++      []() { return ::STDEXEC::schedule(dummy_scheduler<function_domain>{}); });
++    // (The exception that the function throws is sent from where the lifetime
++    // is started.)
++    static_assert(std::is_same_v<decltype(::STDEXEC::get_completion_domain<::STDEXEC::set_value_t>(
++                                   ::STDEXEC::get_env(sender),
++                                   ::STDEXEC::env<>())),
++                                 function_domain>);
++    // So that domain customizes what follows the lifetime.
++    auto [customized] = ::STDEXEC::sync_wait(std::move(sender)
++                                             | ::STDEXEC::then([]() noexcept { return false; }))
++                          .value();
++    CHECK(customized);
++  }
++
+   TEST_CASE("Zero async objects work", "[lifetime]")
+   {
+     bool invoked = false;
+diff --git a/test/exec/test_within.cpp b/test/exec/test_within.cpp
+index 213b22ed..a56611b1 100644
+--- a/test/exec/test_within.cpp
++++ b/test/exec/test_within.cpp
+@@ -24,6 +24,7 @@
+ #include <stdexec/execution.hpp>
+ 
+ #include <cstddef>
++#include <exception>
+ #include <optional>
+ #include <stdexcept>
+ #include <string>
+@@ -61,6 +62,110 @@ namespace
+   };
+ #endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
+ 
++  // Where a sender says that its completions of one kind happen
++  template <class Tag, class Sender>
++  using completion_domain_of_t = decltype(::STDEXEC::get_completion_domain<Tag>(
++    ::STDEXEC::get_env(std::declval<Sender const &>()),
++    ::STDEXEC::env<>()));
++
++  // Is Domain indeterminate_domain<Domains...>, the domains in any order?
++  template <class Domain, class... Domains>
++  inline constexpr bool is_indeterminate_of = false;
++
++  template <class... Actual, class... Domains>
++  inline constexpr bool
++    is_indeterminate_of<::STDEXEC::indeterminate_domain<Actual...>, Domains...> =
++      sizeof...(Actual) == sizeof...(Domains) && (::STDEXEC::__one_of<Actual, Domains...> && ...);
++
++  struct value_domain
++  {};
++
++  struct error_domain
++  {};
++
++  struct work_attrs
++  {
++    [[nodiscard]]
++    constexpr auto query(::STDEXEC::get_completion_domain_t<::STDEXEC::set_value_t>) const noexcept
++      -> value_domain
++    {
++      return {};
++    }
++
++    [[nodiscard]]
++    constexpr auto query(::STDEXEC::get_completion_domain_t<::STDEXEC::set_error_t>) const noexcept
++      -> error_domain
++    {
++      return {};
++    }
++  };
++
++  // Work that says that it sends its value in one domain and an error in
++  // another. (It sends the value.) Connecting it does not throw, but it says
++  // so only if NothrowConnect is true.
++  template <bool NothrowConnect, class... Values>
++  struct work_sender
++  {
++    using sender_concept = ::STDEXEC::sender_t;
++    using completion_signatures =
++      ::STDEXEC::completion_signatures<::STDEXEC::set_value_t(Values...),
++                                       ::STDEXEC::set_error_t(std::exception_ptr)>;
++
++    template <typename Receiver>
++    struct operation
++    {
++      using operation_state_concept = ::STDEXEC::operation_state_t;
++
++      Receiver receiver;
++
++      void start() & noexcept
++      {
++        ::STDEXEC::set_value(std::move(receiver), Values()...);
++      }
++    };
++
++    template <typename Receiver>
++    auto connect(Receiver receiver) const noexcept(NothrowConnect) -> operation<Receiver>
++    {
++      return {std::move(receiver)};
++    }
++
++    [[nodiscard]]
++    auto get_env() const noexcept -> work_attrs
++    {
++      return {};
++    }
++  };
++
++#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
++  struct throws_when_moved
++  {
++    throws_when_moved() = default;
++
++    throws_when_moved(throws_when_moved&&)
++    {
++      throw std::logic_error("TEST");
++    }
++  };
++
++  struct throws_when_moved_receiver
++  {
++    using receiver_concept = ::STDEXEC::receiver_t;
++
++    void set_value(throws_when_moved&&) && noexcept
++    {
++      FAIL_CHECK("set_value called");
++    }
++
++    void set_error(std::exception_ptr error) && noexcept
++    {
++      *received = std::move(error);
++    }
++
++    std::exception_ptr* received;
++  };
++#endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
++
+   TEST_CASE("The scope is entered, the wrapped sender is run, and then the scope is exited",
+             "[within]")
+   {
+@@ -302,6 +407,94 @@ namespace
+     CHECK_FALSE(exit_report.has_private_query);
+   }
+ 
++  TEST_CASE("If the work is stopped the scope is still exited", "[within]")
++  {
++    bool exited{};
++    auto enter  = ::STDEXEC::just(::STDEXEC::just()
++                                 | ::STDEXEC::then([&]() noexcept { exited = true; }));
++    auto within = ::exec::within(::STDEXEC::just_stopped(), std::move(enter));
++    static_assert(
++      std::is_same_v<::STDEXEC::completion_signatures_of_t<decltype(within), ::STDEXEC::env<>>,
++                     ::STDEXEC::completion_signatures<::STDEXEC::set_stopped_t()>>);
++    auto op = ::STDEXEC::connect(std::move(within), expect_stopped_receiver{});
++    ::STDEXEC::start(op);
++    CHECK(exited);
++  }
++
++  TEST_CASE("Each kind of completion of the work is sent from where the work sent it, if the "
++            "exit scope sender completes where it starts",
++            "[within]")
++  {
++    auto within    = ::exec::within(work_sender<true>{}, ::STDEXEC::just(::STDEXEC::just()));
++    using within_t = decltype(within);
++    static_assert(
++      std::is_same_v<completion_domain_of_t<::STDEXEC::set_value_t, within_t>, value_domain>);
++    static_assert(
++      std::is_same_v<completion_domain_of_t<::STDEXEC::set_error_t, within_t>, error_domain>);
++    auto op = ::STDEXEC::connect(std::move(within), expect_void_receiver{});
++    ::STDEXEC::start(op);
++  }
++
++  TEST_CASE("If connecting the work may throw, only an error may be sent from where the scope "
++            "was entered",
++            "[within]")
++  {
++    auto within    = ::exec::within(work_sender<false>{}, ::STDEXEC::just(::STDEXEC::just()));
++    using within_t = decltype(within);
++    check_err_types<ex::__mset<std::exception_ptr>>(within);
++    static_assert(
++      std::is_same_v<completion_domain_of_t<::STDEXEC::set_value_t, within_t>, value_domain>);
++    static_assert(is_indeterminate_of<completion_domain_of_t<::STDEXEC::set_error_t, within_t>,
++                                      error_domain,
++                                      ::STDEXEC::default_domain>);
++    auto op = ::STDEXEC::connect(std::move(within), expect_void_receiver{});
++    ::STDEXEC::start(op);
++  }
++
++  TEST_CASE("If storing a value of the work may throw, the exception is an error that is sent "
++            "from where the work sent the value",
++            "[within]")
++  {
++    auto within    = ::exec::within(work_sender<true, potentially_throwing>{},
++                                 ::STDEXEC::just(::STDEXEC::just()));
++    using within_t = decltype(within);
++    check_val_types<ex::__mset<pack<potentially_throwing>>>(within);
++    check_err_types<ex::__mset<std::exception_ptr>>(within);
++    static_assert(
++      std::is_same_v<completion_domain_of_t<::STDEXEC::set_value_t, within_t>, value_domain>);
++    static_assert(is_indeterminate_of<completion_domain_of_t<::STDEXEC::set_error_t, within_t>,
++                                      error_domain,
++                                      value_domain>);
++    CHECK(::STDEXEC::sync_wait(std::move(within)).has_value());
++  }
++
++#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
++  TEST_CASE("If storing the value of the work throws, the exception is sent after the scope is "
++            "exited",
++            "[within]")
++  {
++    bool exited{};
++    auto enter  = ::STDEXEC::just(::STDEXEC::just()
++                                 | ::STDEXEC::then([&]() noexcept { exited = true; }));
++    auto sender = ::STDEXEC::just()
++                | ::STDEXEC::then(
++                    [&]() noexcept
++                    {
++                      CHECK(!exited);
++                      return throws_when_moved{};
++                    });
++    auto within = ::exec::within(std::move(sender), std::move(enter));
++    check_val_types<ex::__mset<pack<throws_when_moved>>>(within);
++    check_err_types<ex::__mset<std::exception_ptr>>(within);
++    std::exception_ptr received;
++    auto op = ::STDEXEC::connect(std::move(within), throws_when_moved_receiver{&received});
++    ::STDEXEC::start(op);
++    CHECK(exited);
++    REQUIRE(received);
++    CHECK_THROWS_AS(std::rethrow_exception(received), std::logic_error);
++  }
++#endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
++
+   // The exit scope sender must be an exit scope sender where it's run
+   template <class Sender, class Scope>
+   concept within_sender_in = requires(Sender sndr, Scope scope) {
+-- 
+2.43.0
+

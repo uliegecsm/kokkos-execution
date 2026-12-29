@@ -71,6 +71,10 @@ include(/opt/cpm-${CPM_VERSION}/CPM.cmake)
 # Apply any stdexec patch here.
 include(cmake/functions/patch.cmake)
 
+apply_patch(
+  ${CMAKE_SOURCE_DIR}/external/stdexec-within-exit-operation-per-completion.patch ${CMAKE_SOURCE_DIR}/external/stdexec
+)
+
 cpmaddpackage(
   NAME
   stdexec
