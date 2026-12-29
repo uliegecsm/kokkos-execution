@@ -1,0 +1,4 @@
+-r requirements.tests.txt
+mypy==2.5.0
+types-PyYAML
+types-regex

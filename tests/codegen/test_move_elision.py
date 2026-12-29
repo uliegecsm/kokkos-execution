@@ -9,7 +9,7 @@ while the sender composition is constructed.
 
 For functors containing :code:`Kokkos::View` members,
 moving a view transfers its ownership and leaves the moved-from view untracked.
-Consequently, the moved-from :code:`Kokkos::View` destructor is trivial, since there is no reference counting involved.
+Consequently, the moved-from :code:Kokkos::View destructor does not need to perform reference count decrement.
 
 In an optimized build, the compiler is thus expected to elide/eliminate intermediate moves and destructions
 implied by the sender composition.
@@ -79,7 +79,7 @@ REFERENCE_COUNTING: typing.Final[regex.Pattern[str]] = regex.compile(
     r'SharedAllocationRecord<void, void>::(?P<operation>increment|decrement)\(',
 )
 """
-The function that counts the references to a :code:`Kokkos` allocation, demangled.
+The functions that increment/decrement the reference count of a :code:`Kokkos` allocation, demangled.
 """
 
 COMPOSE: typing.Final[str] = 'Tests::Codegen::compose('
@@ -274,9 +274,9 @@ class Composition:
                     '-o', str(objfile),
                 )
 
-                logging.info('Compiling length %d in %s (log %s)',
+                logging.info('Compiling length %d in %s (log %s).',
                             length, self.directory, self.log(length))
-                logging.debug('Compiler command for length %d: %s',
+                logging.debug('Compiler command for length %d:\n\t%s',
                             length, shlex.join(CMD))
 
                 subprocess.check_call(
@@ -358,8 +358,6 @@ class TestMoveElision:
         Check that the moves are optimized away for compositions of length up to the value encoded
         in :py:obj:`ELIDED_UP_TO`, and that they are not for the next length.
         """
-        composition.may_skip()
-
         EXPECTED: typing.Final[int] = ELIDED_UP_TO[composition.compiler_id][composition.build_type]
 
         for length in range(1, EXPECTED + 1):
@@ -388,8 +386,6 @@ class TestMoveElision:
             For `Clang`, `GCC` and `IntelLLVM`, additionally inspecting the compiler's inlining remarks to identify
             the final inlining decision for each intermediate tuple destructor provides stronger evidence.
         """
-        composition.may_skip()
-
         EXPECTED: typing.Final[int] = ELIDED_UP_TO[composition.compiler_id][composition.build_type]
 
         # An object file defines the destructors that are not inlined.
@@ -410,7 +406,7 @@ class TestMoveElision:
         #   3. complete object
         # See also https://itanium-cxx-abi.github.io/cxx-abi/abi.html.
         for destructors in IS_DESTRUCTOR_PRESENT.values():
-            assert len({symbol.demangled for _, symbol in destructors}) <= 1
+            assert len(destructors) == 0 or len({symbol.demangled for _, symbol in destructors}) == 1
 
         # At EXPECTED + 1, we expect at least one out-of-line definition to remain.
         for composition_length, destructors in IS_DESTRUCTOR_PRESENT.items():

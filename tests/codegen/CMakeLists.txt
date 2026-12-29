@@ -11,7 +11,7 @@ if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
   target_compile_definitions(${TEST_NAME} PRIVATE COMPOSITION_LENGTH=1)
   target_link_libraries(${TEST_NAME} PRIVATE Kokkos::Execution)
 
-  find_package(Python 3.11 REQUIRED COMPONENTS Interpreter)
+  find_package(Python 3.12 REQUIRED COMPONENTS Interpreter)
 
   add_test(NAME ${TEST_NAME} COMMAND ${Python_EXECUTABLE} -m pytest -vvv --log-cli-level=info -s
                                      ${CMAKE_CURRENT_SOURCE_DIR}/test_move_elision.py
