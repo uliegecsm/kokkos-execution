@@ -44,6 +44,19 @@ def get_cxx_compiler_for(family: str) -> str:
             raise ValueError
 
 @typeguard.typechecked
+def install_cuda_requirements() -> str:
+    """
+    Requirements for the `CUDA` backend.
+    """
+    return """
+RUN --mount=target=/requirements/requirements.tests.CUDA.txt,type=bind,source=requirements/requirements.tests.CUDA.txt <<EOF
+    set -ex
+
+    python -m pip install -r /requirements/requirements.tests.CUDA.txt
+EOF
+"""
+
+@typeguard.typechecked
 def install_hpx_requirements(*, compiler_family: str, dependencies: dict, cxxstd: int) -> str:
     """
     Requirements for the `HPX` backend.
@@ -102,6 +115,8 @@ def main(*, dependencies: pathlib.Path, cxxstd: int, cxxmodules: bool, kokkos_ba
 
     for x in kokkos_backends.split(','):
         match x:
+            case 'CUDA':
+                content.append(install_cuda_requirements())
             case 'HPX':
                 content.append(install_hpx_requirements(compiler_family=compiler_family, dependencies=deps, cxxstd=cxxstd))
             case _:
