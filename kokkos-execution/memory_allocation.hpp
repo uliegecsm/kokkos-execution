@@ -5,9 +5,8 @@
 
 #include "kokkos-execution/utils/ignore_warnings.hpp"
 PRAGMA_DIAGNOSTIC_PUSH
-PRAGMA_DIAGNOSTIC_IGNORED("-Wdeprecated-declarations")
-PRAGMA_DIAGNOSTIC_IGNORED("-Wshadow")
-#include "kokkos-execution/stdexec/P3955/enter_scope_sender.hpp"
+#include "exec/completion_behavior.hpp"
+#include "exec/enter_scope_sender.hpp"
 PRAGMA_DIAGNOSTIC_POP
 
 #include "Kokkos_Macros.hpp"
@@ -17,6 +16,7 @@ import kokkos.core;
 #    include "Kokkos_Core.hpp"
 #endif
 
+#include "kokkos-execution/impl/immovable.hpp"
 #include "kokkos-execution/impl/macros.hpp"
 #include "kokkos-execution/impl/mdspan.hpp"
 
@@ -38,6 +38,89 @@ constexpr bool is_allowable_memory_allocation_argument_v = []() {
 template <typename T>
 concept allowable_memory_allocation_argument = is_allowable_memory_allocation_argument_v<T>;
 
+/**
+ * @brief The enter scope sender and the exit scope sender of @ref Kokkos::Execution::memory_allocation.
+ *
+ * When the operation is started, @p Fn is called inline, such that the operation completes inline with what
+ * @p Fn returned.
+ */
+template <std::move_constructible Fn>
+requires std::invocable<Fn>
+struct MemoryAllocationScopeSender {
+    using sender_concept = stdexec::sender_tag;
+
+    using result_t = std::invoke_result_t<Fn>;
+
+    static constexpr bool is_nothrow_fn = std::is_nothrow_invocable_v<Fn>;
+
+    template <stdexec::receiver Rcvr>
+    struct OpState : public Impl::Immovable {
+        using operation_state_concept = stdexec::operation_state_tag;
+
+        void start() & noexcept {
+            if constexpr (is_nothrow_fn) {
+                complete();
+            } else {
+                try {
+                    complete();
+                } catch (...) {
+                    stdexec::set_error(std::move(rcvr), std::current_exception());
+                }
+            }
+        }
+
+        void complete() noexcept(is_nothrow_fn) {
+            if constexpr (std::is_void_v<result_t>) {
+                std::move(fn)();
+                stdexec::set_value(std::move(rcvr));
+            } else {
+                stdexec::set_value(std::move(rcvr), std::move(fn)());
+            }
+        }
+
+        Fn fn;
+        Rcvr rcvr;
+    };
+
+    struct Attributes {
+        template <typename Tag>
+        requires std::same_as<Tag, stdexec::set_value_t> || (!is_nothrow_fn && std::same_as<Tag, stdexec::set_error_t>)
+        [[nodiscard]]
+        constexpr auto query(exec::get_completion_behavior_t<Tag>) const noexcept {
+            return exec::completion_behavior::inline_completion;
+        }
+    };
+
+    template <stdexec::__decays_to<MemoryAllocationScopeSender> Self, typename... Env>
+    static consteval auto get_completion_signatures() {
+        using error_sig_t = std::conditional_t<
+            is_nothrow_fn,
+            stdexec::completion_signatures<>,
+            stdexec::completion_signatures<stdexec::set_error_t(std::exception_ptr)>
+        >;
+        if constexpr (std::is_void_v<result_t>) {
+            return stdexec::__concat_completion_signatures(
+                stdexec::completion_signatures<stdexec::set_value_t()>{}, error_sig_t{});
+        } else {
+            return stdexec::__concat_completion_signatures(
+                stdexec::completion_signatures<stdexec::set_value_t(result_t)>{}, error_sig_t{});
+        }
+    }
+
+    template <stdexec::__decays_to<MemoryAllocationScopeSender> Self, stdexec::receiver Rcvr>
+    [[nodiscard]]
+    constexpr auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this Self&& self, Rcvr rcvr)
+        KOKKOS_EXECUTION_RETURNS_BRACED(OpState<Rcvr>, {}, std::forward<Self>(self).fn, std::move(rcvr))
+    STDEXEC_EXPLICIT_THIS_END(connect)
+
+    [[nodiscard]]
+    constexpr auto get_env() const noexcept -> Attributes {
+        return {};
+    }
+
+    Fn fn;
+};
+
 } // namespace Impl
 
 /**
@@ -53,6 +136,14 @@ concept allowable_memory_allocation_argument = is_allowable_memory_allocation_ar
  * See also @cite P3955R2.
  *
  * The allocation and initialization (if needed) have completed before the lambda is called.
+ *
+ * @note Both allocation and deallocation are host operations.
+ *       If @ref Kokkos::Execution::memory_allocation had used @c stdexec::then or @c exec::just_from
+ *       to implement its enter and exit scope senders, it would have led to invalid code because
+ *       @ref Kokkos::Execution domains currently already customize @c stdexec::then to dispatch the
+ *       operation to the device.
+ *       Therefore, we use the dedicated @ref Kokkos::Execution::Impl::MemoryAllocationScopeSender
+ *       instead of algorithms such as @c stdexec::then or @c stdexec::just_from.
  *
  * @todo The idea could be extended to a custom algorithm that, under @ref Kokkos::Execution::ExecutionSpaceContext,
  *       enqueues the allocation and deallocation operations on the underlying execution space instance, and that, under
@@ -92,28 +183,43 @@ struct memory_allocation {
     template <typename Self>
     constexpr experimental::execution::enter_scope_sender auto
         STDEXEC_EXPLICIT_THIS_BEGIN(operator())(this Self&& self, type* storage)
-        //! The @ref m_args are decay-copied into @c stdexec::just and then moved during sender composition.
+        //! The @ref m_args are decay-copied into the sender and then moved during sender composition.
         noexcept(
             std::is_nothrow_constructible_v<args_t, stdexec::__copy_cvref_t<Self, args_t>>
             && std::is_nothrow_move_constructible_v<args_t>) {
-        return stdexec::just(std::forward<Self>(self).m_args)
-             | stdexec::then([storage](args_t&& args) noexcept(std::is_nothrow_constructible_v<view_t, Args&&...>) {
-                   //! @todo Better understand what should happen if the allocation fails.
-                   auto view = std::make_from_tuple<view_t>(std::move(args));
-                   type* const ptr =
-                       std::construct_at(storage, view.template to_mdspan<typename type::accessor_type>());
-                   return stdexec::just()
-                        | stdexec::then(
-                              [ptr, view = std::optional<view_t>{std::move(view)}]() mutable noexcept(
-                                  std::is_nothrow_destructible_v<type>&& std::is_nothrow_destructible_v<view_t>) {
-                                  std::destroy_at(ptr);
-                                  view.reset();
-                              });
-               });
+        return Impl::MemoryAllocationScopeSender<EnterScope>{
+            EnterScope{.storage = storage, .args = std::forward<Self>(self).m_args}
+        };
     }
     STDEXEC_EXPLICIT_THIS_END(operator())
 
    private:
+    //! Destroy @ref type and deallocate.
+    struct ExitScope {
+        type* ptr;
+        std::optional<view_t> view;
+
+        constexpr void
+            operator()() && noexcept(std::is_nothrow_destructible_v<type> && std::is_nothrow_destructible_v<view_t>) {
+            std::destroy_at(ptr);
+            view.reset();
+        }
+    };
+
+    //! Allocate and return the exit scope sender.
+    struct EnterScope {
+        type* storage;
+        args_t args;
+
+        constexpr auto operator()() && noexcept(std::is_nothrow_constructible_v<view_t, Args&&...>) {
+            auto view = std::make_from_tuple<view_t>(std::move(args));
+            type* const ptr = std::construct_at(storage, view.template to_mdspan<typename type::accessor_type>());
+            return Impl::MemoryAllocationScopeSender<ExitScope>{
+                ExitScope{.ptr = ptr, .view = {std::move(view)}}
+            };
+        }
+    };
+
     args_t m_args;
 };
 
