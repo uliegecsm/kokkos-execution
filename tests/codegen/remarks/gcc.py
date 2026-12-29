@@ -17,7 +17,7 @@ PREFIXES = {
     'failure': (('not inlinable:', True), ('Not inlining ', False)),
 }
 
-def walk(records):
+def walk(records: typing.Iterable[dict[str, typing.Any]]) -> typing.Iterator[dict[str, typing.Any]]:
     """
     Recursively yield each optimization record and its children.
     """
@@ -43,7 +43,7 @@ class Report:
         with gzip.open(self.path, 'rb') as stream:
             for record in walk(ijson.items(stream, 'item.item')):
                 kind = record.get('kind')
-                if (prefixes := PREFIXES.get(kind)) is None:
+                if not isinstance(kind, str) or (prefixes := PREFIXES.get(kind)) is None:
                     continue
 
                 message = record.get('message', ())
@@ -51,7 +51,7 @@ class Report:
 
                 for prefix, caller_first in prefixes:
                     if text.startswith(prefix):
-                        nodes: typing.Final = tuple(
+                        nodes = tuple(
                             item['symtab_node'] for item in message
                             if isinstance(item, dict) and isinstance(item.get('symtab_node'), str)
                         )

@@ -18,8 +18,14 @@ This test inspects the generated object files resulting from constructing increa
 The goal is to check up to what composition length a compiler is able to optimize the moves away.
 
 For each composition length:
-* :py:meth:`TestMoveElision.test_moves_are_optimized_away` looks for anything related to :py:obj:`REFERENCE_COUNTING`.
-* :py:meth:`TestMoveElision.test_tuple_destructors` looks at :py:obj:`TUPLE_DESTRUCTOR`.
+* :py:meth:`TestMoveElision.test_moves_are_optimized_away` looks for :py:obj:`REFERENCE_COUNTING`
+  among the undefined symbols. Indeed, the :code:`increment` and :code:`decrement` functions of the
+  :code:`Kokkos::Impl::SharedAllocationRecord` are declared in a :code:`Kokkos` header but compiled
+  in a separate translation unit. Absence indicates that reference-counting code did not survive optimisation.
+* :py:meth:`TestMoveElision.test_tuple_destructors` looks at :py:obj:`TUPLE_DESTRUCTOR`
+  among the functions in the symbol table. Indeed, composing sender adaptors nests the underlying
+  tag/data/child tuples. Intermediate temporaries are destroyed. If the compiler inlines, it can prove
+  that views have been moved from and their destructors must not call :code:`decrement`.
 
 Both tests provide complementary evidence for the same optimization threshold below which
 a compiler is able to optimize the moves away (see :py:obj:`ELIDED_UP_TO`).
@@ -61,8 +67,8 @@ INLINING_REMARKS: typing.Final[dict[str, tuple[str, ...]]] = {
     'Clang': ('-fsave-optimization-record=yaml', '-foptimization-record-passes=inline'),
     'IntelLLVM': ('-fsave-optimization-record=yaml', '-foptimization-record-passes=inline'),
     # For GCC, we artificially decrease the threshold above which a function is not inlined, so that
-    # we don't need to compile too many candidate. The parsing of the optimization record is also quite
-    # expensive, so the less candidate, the quicker the test.
+    # we don't need to compile too many candidates. The parsing of the optimization record is also quite
+    # expensive, so the fewer the candidates, the quicker the test.
     'GNU': ('-fsave-optimization-record', '-finline-limit=80'),
 }
 """
@@ -172,11 +178,6 @@ class Composition:
             *INLINING_REMARKS.get(self.compiler_id, ()),
         )
 
-        logging.info(
-            f'A composition of length <n> is compiled in {self.directory} with:'
-            f'\n\t{shlex.join(self.command)} -D{LENGTH_MACRO}=<n> -o {self.objfile_path("<n>")}',
-        )
-
         self.objfiles: dict[int, pathlib.Path] = {}
 
     @staticmethod
@@ -273,6 +274,11 @@ class Composition:
                     '-o', str(objfile),
                 )
 
+                logging.info('Compiling length %d in %s (log %s)',
+                            length, self.directory, self.log(length))
+                logging.debug('Compiler command for length %d: %s',
+                            length, shlex.join(CMD))
+
                 subprocess.check_call(
                     args=CMD,
                     cwd=self.directory,
@@ -284,7 +290,12 @@ class Composition:
 
         return self.objfiles[length]
 
-    def collect(self, length: int, **kwargs) -> list:
+    def collect(
+        self,
+        length: int,
+        *,
+        predicate: typing.Callable[[base.InliningRemark], bool] | None = None,
+    ) -> typing.Sequence[base.InliningRemark]:
         """
         Collect what the compiler reports about inlining for a composition of length `length`.
         """
@@ -294,18 +305,15 @@ class Composition:
         report = self.report(length)
         assert report.exists()
 
-        remarks: list[base.InliningRemark] = []
-
         match self.compiler_id:
             case 'GNU':
-                remarks = gcc.Report(path=report).parse(**kwargs)
+                return gcc.Report(path=report).parse(predicate=predicate)
             case 'Clang' | 'IntelLLVM':
-                remarks = clang.Report(path=self.report(length)).parse(**kwargs)
+                return clang.Report(path=report).parse(predicate=predicate)
             case _:
                 raise NotImplementedError(self.compiler_id)
 
-        return remarks
-
+@pytest.mark.usefixtures('pre_compile')
 class TestMoveElision:
     MAX_WORKERS: typing.Final[int] = 4
 
@@ -313,7 +321,8 @@ class TestMoveElision:
     @classmethod
     def compile_commands(cls) -> list[dict[str, str]]:
         with (pathlib.Path(os.environ['CMAKE_BINARY_DIR']) / 'compile_commands.json').open(encoding='utf-8') as fin:
-            return json.load(fin)
+            commands: list[dict[str, str]] = json.load(fin)
+        return commands
 
     @pytest.fixture(scope='class')
     @classmethod
@@ -344,7 +353,7 @@ class TestMoveElision:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             list(executor.map(composition.objfile, lengths))
 
-    def test_moves_are_optimized_away(self, pre_compile, composition: Composition) -> None:
+    def test_moves_are_optimized_away(self, composition: Composition) -> None:
         """
         Check that the moves are optimized away for compositions of length up to the value encoded
         in :py:obj:`ELIDED_UP_TO`, and that they are not for the next length.
@@ -365,7 +374,7 @@ class TestMoveElision:
         assert matched is not None
         assert matched.capturesdict()['operation'] == ['decrement']
 
-    def test_tuple_destructors(self, pre_compile, composition: Composition) -> None:
+    def test_tuple_destructors(self, composition: Composition) -> None:
         """
         Check whether the destructors of intermediate tuples are inlined.
 
@@ -401,13 +410,9 @@ class TestMoveElision:
         #   3. complete object
         # See also https://itanium-cxx-abi.github.io/cxx-abi/abi.html.
         for destructors in IS_DESTRUCTOR_PRESENT.values():
-            for destructor in destructors:
-                for other in destructors:
-                    if destructor == other:
-                        continue
-                    assert destructor[1].demangled == other[1].demangled
+            assert len({symbol.demangled for _, symbol in destructors}) <= 1
 
-        # If we cannot find a tuple destructor, it's been inlined.
+        # At EXPECTED + 1, we expect at least one out-of-line definition to remain.
         for composition_length, destructors in IS_DESTRUCTOR_PRESENT.items():
             logging.info(f'For composition length {composition_length!r}, the composition length deduced from the presence of a tuple destructor is {destructors!r}.')
             if composition_length <= EXPECTED:
@@ -420,7 +425,7 @@ class TestMoveElision:
             return
 
         for composition_length, destructors in IS_DESTRUCTOR_PRESENT.items():
-            remarks = composition.collect(length=composition_length, predicate=lambda remark: TUPLE_DESTRUCTOR.fullmatch(remark.callee))
+            remarks = composition.collect(length=composition_length, predicate=lambda remark: TUPLE_DESTRUCTOR.fullmatch(remark.callee) is not None)
 
             # Every sender but the last one is a temporary, hence the composition destroys a tuple of each shorter
             # length, and the compiler reports about each of their destructors.
@@ -452,7 +457,7 @@ class TestMoveElision:
                     f'For a composition of length {composition_length}, the destructor of the tuple of length {callee} is not'
                     f' inlined into\n\t{remark.caller}\n.',
                 )
-                if composition.compiler_id in {'Clang', 'IntelLLVM'}:
+                if isinstance(remark, clang.InliningRemark):
                     logging.info(f'The reason is that the compiler reports a cost of {remark.cost} and'
                         f' a threshold of {remark.threshold}.',
                     )

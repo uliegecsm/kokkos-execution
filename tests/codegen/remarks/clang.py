@@ -16,7 +16,7 @@ def construct_llvm_remark(
     loader: yaml.SafeLoader,
     tag_suffix: str,
     node: yaml.Node,
-) -> dict[str, typing.Any]:
+) -> dict[typing.Hashable, typing.Any]:
     """
     Construct an LLVM optimizer remark and preserve its YAML tag.
     """
@@ -44,7 +44,7 @@ class InliningRemark:
     threshold: int | None = None
 
     @classmethod
-    def parse(cls, record: dict[str, typing.Any]) -> typing.Self | None:
+    def parse(cls, record: dict[typing.Hashable, typing.Any]) -> typing.Self | None:
         """
         Read an LLVM optimizer inlining remark.
 
@@ -58,7 +58,7 @@ class InliningRemark:
 
         # The inline remark arguments contain Callee, Caller, Cost, Threshold,
         # and potentially other information.
-        args: dict[str, typing.Any] = {}
+        args: dict[typing.Hashable, typing.Any] = {}
 
         for argument in record.get('Args', []):
             if isinstance(argument, dict):

@@ -104,7 +104,7 @@ class FileAPI:
         codemodel_json = self.cmake_reply_path / self.reader.index().reply.stateless[cmake_file_api.kinds.kind.ObjectKind.CODEMODEL, self.CODEMODEL_VERSION].jsonFile
 
         with codemodel_json.open('rb') as file:
-            configurations = list(ijson.items(file, 'configurations.item'))
+            configurations: list[CodemodelDict] = list(ijson.items(file, 'configurations.item'))
 
         assert len(configurations) == 1, "Handling of multiple CMake configurations not implemented."
 
@@ -118,7 +118,8 @@ class FileAPI:
         for target in typing.cast(list[typing.Any], self.codemodel_configuration['targets']):
             if target['name'] == name:
                 with (self.cmake_reply_path / target['jsonFile']).open() as file:
-                    return json.load(file)
+                    data: TargetDict = json.load(file)
+                return data
         raise ValueError(f'Target {name!r} not found.')
 
     @functools.lru_cache(maxsize=128) # ruff:ignore[cached-instance-method]
