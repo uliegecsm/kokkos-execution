@@ -13,6 +13,7 @@ import kokkos.core;
 
 #include "kokkos-utils/callbacks/Helpers.hpp"
 
+#include "kokkos-execution/impl/event.hpp"
 #include "kokkos-execution/impl/type_info.hpp"
 
 /**
