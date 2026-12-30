@@ -24,7 +24,7 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 echo "> Working in ${WORK_DIR}."
 
 cat << EOF > ${WORK_DIR}/CMakeLists.txt
-cmake_minimum_required(VERSION 4.0.0)
+cmake_minimum_required(VERSION 4.5.0)
 
 project(test LANGUAGES CXX)
 
