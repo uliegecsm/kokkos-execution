@@ -228,7 +228,7 @@ jobs:
     needs: [build-images, format]
     runs-on: ubuntu-latest
     container:
-      image: ${{ needs.build-images.outputs.CI_IMAGE }}:gnu-15-OpenMP-Release
+      image: ${{ needs.build-images.outputs.CI_IMAGE }}:gnu-15-OpenMP-Release-docs
     steps:
       - uses: actions/checkout@v7
         with:
@@ -246,11 +246,15 @@ jobs:
           } >> "$GITHUB_ENV"
       - run: |
           cmake -S . --preset=gnu-OpenMP -DCMAKE_CXX_STANDARD=23 -DKokkosExecution_ENABLE_DOCS=ON
-      - run: |
+      - name: Generate the API reference with Doxygen.
+        run: |
           cmake --build --preset=gnu-OpenMP -j4 --target=docs
+      - name: Build the documentation with Sphinx.
+        run: |
+          cd docs && make html
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: build-with-gnu-OpenMP/docs/html
+          path: docs/build/html
 
   # The deploy job is heavily inspired from https://github.com/actions/deploy-pages.
   deploy:
