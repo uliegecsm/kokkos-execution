@@ -232,6 +232,12 @@ constexpr memory_allocation<Kokkos::View<ViewArgs...>, std::decay_t<Args>...>
     return memory_allocation<Kokkos::View<ViewArgs...>, std::decay_t<Args>...>(std::forward<Args>(args)...);
 }
 
+template <typename ElementType, typename Extents, typename LayoutPolicy, typename AccessorPolicy>
+KOKKOS_FUNCTION Kokkos::View<ElementType, Extents, LayoutPolicy, AccessorPolicy>
+    as_view(const Kokkos::mdspan<ElementType, Extents, LayoutPolicy, AccessorPolicy>& buffer) {
+    return Kokkos::View<ElementType, Extents, LayoutPolicy, AccessorPolicy>(buffer);
+}
+
 } // namespace Kokkos::Execution
 
 #endif // KOKKOS_EXECUTION_MEMORY_ALLOCATION_HPP
