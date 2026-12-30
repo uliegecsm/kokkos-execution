@@ -2,7 +2,7 @@
     "cmake": "4.5.0",
     "github": {
         "cpm": "0.43.1",
-        "doxygen": "1.18.0",
+        "doxygen": "1.19.0",
         "googletest": "1.18.0",
         "hpx": "1.11.0",
         "kokkos": {
