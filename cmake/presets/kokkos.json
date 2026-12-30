@@ -1,5 +1,5 @@
 {
-    "version": 10,
+    "version": 13,
     "configurePresets": [
         {
             "$comment": "Configuration common to all available presets.",

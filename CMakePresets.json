@@ -1,12 +1,13 @@
 {
-    "version": 10,
+    "version": 13,
     "configurePresets": [
         {
             "name": "default",
             "hidden": true,
             "binaryDir": "${sourceDir}/build-with-${presetName}",
             "warnings": {
-                "dev": true,
+                "author": true,
+                "nonTargetDirective": false,
                 "uninitialized": true,
                 "unusedCli": true,
                 "deprecated": true
