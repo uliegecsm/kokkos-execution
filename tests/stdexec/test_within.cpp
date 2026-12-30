@@ -53,16 +53,7 @@ TEST(within, who_runs_where) {
     auto enter_exit_scope_sndr =
         stdexec::just() | stdexec::then([&]() noexcept {
             tid_enter_scope = std::this_thread::get_id();
-            /// @bug The exit scope sender environment is not queryable with @c stdexec::get_start_scheduler_t.
-            ///      See https://github.com/NVIDIA/stdexec/pull/1790#issuecomment-7970627883.
-            ///      Looking at:
-            ///        * https://github.com/NVIDIA/stdexec/blob/400571b532cfe91af16fb6f9349e9a12606cf124/test/exec/test_within.cpp#L162-L164
-            ///        * https://github.com/NVIDIA/stdexec/blob/400571b532cfe91af16fb6f9349e9a12606cf124/include/exec/within.hpp#L296-L304
-            ///        * https://github.com/NVIDIA/stdexec/blob/400571b532cfe91af16fb6f9349e9a12606cf124/include/exec/within.hpp#L289
-            ///      it seems that when the connect throws, we could still tell the exit scope what's its start scheduler, and otherwise
-            ///      when it's called after the body completes, we also know where it starts. So it seems too restrictive for now.
-            ///      See also https://github.com/NVIDIA/stdexec/issues/2686.
-            return stdexec::just() | Tests::Utils::check_rcvr_env_not_queryable_with<stdexec::get_start_scheduler_t>()
+            return stdexec::just() | Tests::Utils::check_rcvr_env_queryable_with<stdexec::get_start_scheduler_t>()
                  | THEN_STORE_THREAD_ID(&tid_exit_scope);
         });
 
